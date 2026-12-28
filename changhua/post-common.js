@@ -151,9 +151,9 @@
     return { good: files.filter((f) => !why(f)), bad: files.filter(why).map((f) => `${f.name}（${why(f)}）`) };
   }
   // 記住這個網站有哪些類別，設定頁可以直接挑
-  async function rememberKinds(names) {
-    const { gwPostKinds } = await chrome.storage.local.get('gwPostKinds');
-    await chrome.storage.local.set({ gwPostKinds: { ...gwPostKinds, [location.origin]: names.filter(Boolean).slice(0, 60) } });
+  async function rememberKinds(names, school = '') {
+    const { gwPostKinds, gwPostSchool } = await chrome.storage.local.get(['gwPostKinds', 'gwPostSchool']);
+    await chrome.storage.local.set({ gwPostSchool: { ...gwPostSchool, [location.origin]: school }, gwPostKinds: { ...gwPostKinds, [location.origin]: names.filter(Boolean).slice(0, 60) } });
   }
   // 設定頁按了「抓我的類別」：10 分鐘內、而且是同一個網站才算
   async function askedForKinds() {
@@ -161,9 +161,9 @@
     return !!g && !g.done && g.origin === location.origin && Date.now() - g.ts < 600000;
   }
   // 只把類別名稱交回設定頁；這個分頁由設定頁關掉
-  async function giveKinds(names) {
+  async function giveKinds(names, school) {
     if (!names.filter(Boolean).length) return show(['這一頁讀不到類別，設定沒有改動。請確認你的帳號可以新增公告，再回「我的設定」按一次。'], { error: true });
-    await rememberKinds(names);
+    await rememberKinds(names, school);
     await chrome.storage.local.set({ gwPostGrab: { origin: location.origin, done: Date.now() } });
     show([`已抓到 ${names.filter(Boolean).length} 個類別，可以關掉這一頁，回「我的設定」挑選。`]);
   }

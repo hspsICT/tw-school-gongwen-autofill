@@ -110,22 +110,36 @@ async function archive(user, press) {
   return { done: await done, log };
 }
 
-// 雲端學務系統「新增訊息」的假表單：確認只填欄位、選檔案，不按「開始上傳」「儲存」
-async function news({ content = '', permitted = true, atts = ['ATTACH1.docx', 'ATTACH2.exe'], title = '', gwConfig, grab, handoff } = {}) {
-  const dom = new JSDOM(`<body>${permitted ? '<button type="button" data-title="add">新增訊息</button>' : ''}<div id="area"></div></body>`, { runScripts: 'outside-only', url: 'https://cloudschool.chc.edu.tw/open-news/open-news-news/index' });
+// 雲端學務系統「新增訊息」的假表單：確認填欄位、選檔案、代按「開始上傳」，但不按「儲存」。up：ok 正常、bad 伺服器退件、err 上傳出錯、own 已有自己選的檔案、none 沒有上傳按鈕
+async function news({ up = 'ok', page = '虛構縣示範國民小學校務系統- 訊息管理- 訊息管理', content = '', permitted = true, atts = ['ATTACH1.docx', 'ATTACH2.exe'], title = '', gwConfig, grab, handoff } = {}) {
+  const dom = new JSDOM(`<title>${page}</title><body>${permitted ? '<button type="button" data-title="add">新增訊息</button>' : ''}<div id="area"></div></body>`, { runScripts: 'outside-only', url: 'https://cloudschool.chc.edu.tw/open-news/open-news-news/index' });
   const w = dom.window;
   const d = w.document;
-  const log = { content, files: [], clicks: [], taken: 0 };
+  const log = { content, files: [], clicks: [], taken: 0, uploads: 0, ids: 0 };
   d.addEventListener('submit', (e) => { e.preventDefault(); log.clicks.push('submit'); });
   if (permitted) d.querySelector('[data-title=add]').addEventListener('click', () => {
     d.getElementById('area').innerHTML = `<form id="newsForm"><input id="title">${[['open_new_kind_id', '0', '不分類'], ['open_new_kind_id', '1', '教務處'], ['is_inside', '0', '公開'], ['is_inside', '1', '內部']].map(([n, v, t]) => `<label><input type="radio" name="${n}" value="${v}">${t}</label>`).join('')}<input id="dateRange" value="2026-12-27 22:40 - 2027-01-03 22:40"><textarea id="contentData"></textarea>
-      <input type="file" multiple><button type="button" id="up">開始上傳</button><p>檔案上傳格式(大小不超過10MB)：<span>jpg,pdf,docx</span></p><ul id="filelisted"></ul><button type="submit" id="save">儲存</button></form>`;
-    for (const id of ['up', 'save']) d.getElementById(id).addEventListener('click', () => log.clicks.push(id));
+      <input type="file" multiple>${up === 'none' ? '' : '<span class="btn" id="uploadfiles">開始上傳</span>'}<ul id="filelist">${up === 'own' ? '<li id="o_9">自己選的.pdf (1 kb) <b></b><span class="badge">移除</span></li>' : ''}</ul><pre id="console"></pre><p>檔案上傳格式(大小不超過10MB)：<span>jpg,pdf,docx</span></p><ul id="filelisted"></ul><button type="submit" id="save">儲存</button></form>`;
+    d.getElementById('save').addEventListener('click', () => log.clicks.push('save'));
+    if (up !== 'none') d.getElementById('uploadfiles').addEventListener('click', () => { // 照雲端學務系統：傳好的從待上傳移到已上傳，退件的只移除，出錯的留在原處
+      log.uploads += 1;
+      for (const e of [...d.querySelectorAll('#filelist > li')]) {
+        setTimeout(() => {
+          if (up === 'err') { d.getElementById('console').append('\nError #-200: HTTP Error.'); return; }
+          e.remove();
+          if (up === 'bad') return;
+          const x = d.createElement('li');
+          x.id = (log.ids += 1).toString(16).padStart(24, 'c');
+          x.innerHTML = `<span class="badge">刪除</span><a href="/open-news/open-news-news/get-file/${x.id}">${e.textContent.split(' (')[0]}</a>`;
+          d.getElementById('filelisted').append(x);
+        }, 60);
+      }
+    });
     const input = d.querySelector('input[type=file]');
-    Object.defineProperty(input, 'files', { set(v) { log.files.push(...[...v].map((f) => f.name)); }, get() { return []; } });
+    Object.defineProperty(input, 'files', { set(v) { for (const f of v) { log.files.push(f.name); const e = d.createElement('li'); e.id = 'o_' + log.files.length; e.innerHTML = `${f.name} (1 kb) <b></b><span class="badge">移除</span>`; d.getElementById('filelist').append(e); } }, get() { return []; } });
   });
   const edBody = d.implementation.createHTMLDocument('').body;
-  w.tinymce = { get: () => ({ initialized: true, getBody: () => edBody, getContent: () => log.content, setContent: (h) => { log.content = h; edBody.innerHTML = h; }, save() { log.saved = edBody.innerHTML; } }) };
+  w.tinymce = { get: () => ({ initialized: true, getBody: () => edBody, getContent: () => log.content, setContent: (h) => { log.content = h; edBody.innerHTML = h; }, save() { log.saved = edBody.innerHTML; const t = d.getElementById('contentData'); if (t) t.value = log.saved; } }) };
   w.DataTransfer = class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } };
   w.File.prototype.arrayBuffer = async () => new w.ArrayBuffer(4);
   w.postMessage = (data) => setTimeout(() => w.dispatchEvent(new w.MessageEvent('message', { data, source: w })), 0);
@@ -140,6 +154,8 @@ async function news({ content = '', permitted = true, atts = ['ATTACH1.docx', 'A
   if (title) Object.assign(w.GongwenParser, { extractAttachmentTitle: () => title, labelLinks: () => [] });
   for (const f of ['news-main.js', 'post-common.js', 'news.js']) w.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
   await wait(900);
+  const now = () => { const x = d.getElementById('gw-news-panel'); return x ? x.shadowRoot.querySelector('.body').textContent : ''; };
+  for (let k = 0; k < 60 && now().includes('上傳中'); k++) await wait(100);
   const panel = d.getElementById('gw-news-panel');
   return { d, log, store, text: panel ? panel.shadowRoot.querySelector('.body').textContent : '' };
 }
@@ -294,12 +310,20 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   const val = (id) => n.d.getElementById(id).value;
   check('雲端學務系統：標題、內容、公告期間都填好', val('title').includes('虛構研習活動') && n.log.content.includes('虛構研習活動') && /^2026-12-27 22:40 - \d{4}-\d{2}-\d{2} 23:50$/.test(val('dateRange')) && !val('dateRange').endsWith('2027-01-03 22:40'), `${val('title')}|${n.log.content}|${val('dateRange')}`);
   check('雲端學務系統：只選允許的附件，不自動放本文', n.log.files.length === 1 && n.log.files[0].endsWith('.docx') && n.text.includes('不收這種格式'), JSON.stringify([n.log.files, n.text]));
-  check('雲端學務系統：不按「開始上傳」「儲存」，公開或內部也不代選', n.log.clicks.length === 0 && !n.d.querySelector('[name=is_inside]:checked'), JSON.stringify(n.log.clicks));
+  check('雲端學務系統：代按「開始上傳」一次，連結放進內容；不按「儲存」，公開或內部也不代選', n.log.uploads === 1 && n.text.includes('附件已上傳 1 個') && n.text.includes('連結已放到內容最後面') && n.log.saved.includes('/show-file/') && n.log.clicks.length === 0 && !n.d.querySelector('[name=is_inside]:checked'), JSON.stringify([n.log, n.text]));
+  {
+    const [bad, err, own, none] = await Promise.all(['bad', 'err', 'own', 'none'].map((up) => news({ up })));
+    const plain = await news({ atts: ['ATTACH2.exe'] });
+    check('雲端學務系統：附件被退件或上傳出錯時照實說明，不說已上傳', [bad, err].every((x) => x.log.uploads === 1 && x.text.includes('沒有上傳成功：') && !x.text.includes('附件已上傳') && !x.log.saved.includes('show-file')), bad.text + '|' + err.text);
+    check('雲端學務系統：已有自己選的檔案或找不到上傳按鈕時不代按，改請使用者按', own.log.uploads === 0 && [own, none].every((x) => x.text.includes('請自己按「開始上傳」')), own.text + '|' + none.text);
+    check('雲端學務系統：沒有可用的附件就不按「開始上傳」', plain.log.uploads === 0 && !plain.text.includes('上傳成功') && plain.text.includes('不收這種格式'), plain.text);
+    check('雲端學務系統：任何情況都不按「儲存」', [bad, err, own, none, plain].every((x) => x.log.clicks.length === 0));
+  }
   const same = await news({ atts: ['ATTACH1.pdf', 'ATTACH2.pdf', 'ATTACH3.pdf'], title: '虛構研習實施計畫', gwConfig: { appendFileType: true } });
   check('雲端學務系統：附件抓到同一個標題時檔名不重複', same.log.files.length === 3 && new Set(same.log.files).size === 3 && same.log.files.every((f) => f.startsWith('虛構研習實施計畫') && f.endsWith('.pdf')), JSON.stringify(same.log.files));
   [...same.d.getElementById('gw-news-panel').shadowRoot.querySelectorAll('.body button')].find((b) => b.textContent.includes('公文本文')).click();
-  await wait(50);
-  check('雲端學務系統：補上本文時附件還在，檔名格式和附件一致', same.log.files.length === 4 && /（公文）.*\(PDF\)\.pdf$/.test(same.log.files[3]), JSON.stringify(same.log.files));
+  await wait(1000);
+  check('雲端學務系統：補上本文時附件還在，一起上傳，檔名格式和附件一致', same.log.uploads === 2 && same.log.files.every((f) => same.log.saved.includes(`>${f}</a>`)) && (same.log.saved.match(/ href="[^"]*\/show-file\//g) || []).length === 4 && same.d.getElementById('gw-news-panel').shadowRoot.querySelector('.body').textContent.includes('姓名和電話') && same.log.files.length === 4 && /（公文）.*\(PDF\)\.pdf$/.test(same.log.files[3]), JSON.stringify([same.log, same.d.getElementById('gw-news-panel').shadowRoot.querySelector('.body').textContent]));
   const picked = (x) => [...x.d.querySelectorAll('input[type=radio]:checked')].map((i) => i.closest('label').textContent).join();
   const [k1, k2, k3] = await Promise.all([news({ gwConfig: { postKind: '教務處', postInside: '內部' } }), news({ gwConfig: { postKind: '虛構處', postInside: '公開' } }), news({ gwConfig: { postKind: '教務處' } })]);
   check('雲端學務系統：照設定選好分類、公開或內部，並說明選了什麼', picked(k1) === '教務處,內部' && k1.text.includes('分類「教務處」、「內部」') && !k1.text.includes('接著請選') && k1.log.clicks.length === 0, picked(k1) + k1.text);
@@ -310,19 +334,30 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   check('抓類別（雲端學務系統）：只讀類別，不填表、不取公文', gk1.store.gwPostGrab.done > 0 && gk1.store.gwPostKinds[cs.origin].join() === '不分類,教務處' && gk1.log.taken === 0 && gk1.d.getElementById('title').value === '' && gk1.log.content === '' && gk1.log.clicks.length === 0 && gk1.log.files.length === 0, gk1.text);
   check('抓類別：過期、做完或別的網站的要求不理會', [gk2, gk3, gk4].every((x) => x.log.taken === 1));
   const n2 = await news({ content: '自己寫的內容' });
+  const second = await news({ page: '虛構縣第二國民小學校務系統- 訊息管理- 訊息管理' });
+  const noName = await news({ page: '訊息管理' });
+  check('雲端學務系統：說明視窗寫出目前登入的學校，換一校就跟著變', n.text.startsWith('發布學校：虛構縣示範國民小學已填好') && n2.text.startsWith('發布學校：虛構縣示範國民小學表單裡') && second.text.startsWith('發布學校：虛構縣第二國民小學') && !noName.text.includes('發布學校'), JSON.stringify([n.text.slice(0, 40), n2.text.slice(0, 40), second.text.slice(0, 40)]));
+  check('雲端學務系統：記下類別是哪一校的', (second.store.gwPostSchool || {})['https://cloudschool.chc.edu.tw'] === '虛構縣第二國民小學', JSON.stringify(second.store.gwPostSchool));
+  {
+    const all = fs.readdirSync(EXT).filter((f) => /\.(js|html|json)$/.test(f)).map((f) => fs.readFileSync(`${EXT}/${f}`, 'utf8')).join('\n');
+    const urls = [...new Set(all.match(/https:\/\/cloudschool\.chc\.edu\.tw[^\s'"`,）]*/g))];
+    check('雲端學務系統：網址沒有指定任何學校，成品也沒有學校代碼', !urls.some((u) => /\/\d/.test(u)) && !/\b074\d{3}\b/.test(all), urls.join());
+  }
   check('雲端學務系統：表單已有內容時先問，不直接蓋掉', n2.log.content === '自己寫的內容' && n2.d.getElementById('title').value === '' && n2.text.includes('已經有內容'), n2.text);
 
   check('雲端學務系統：標題開頭預設不加字，設定頁填了才加', val('title').startsWith('辦理虛構研習') && (await news({ gwConfig: { postPrefix: '轉知-' } })).d.getElementById('title').value === '轉知-' + val('title'), val('title'));
-  // 承辦人按「開始上傳」後，系統把檔案放進「已上傳檔案列表」
+  // 使用者之後自己再傳的檔案：同名的（重傳）放連結，別的檔案不動
+  for (const e of [...n.d.querySelectorAll('#filelisted > li')]) e.remove();
+  await wait(60);
   const id1 = 'a'.repeat(24);
   const li = (id, name) => { const e = n.d.createElement('li'); e.id = id; e.innerHTML = `<span class="badge">刪除</span><a href="/open-news/open-news-news/get-file/${id}">${name}</a>`; n.d.getElementById('filelisted').append(e); return e; };
   const before = n.log.saved;
-  const up = li(id1, n.log.files[0]);
+  const again = li(id1, n.log.files[0]);
   li('b'.repeat(24), '自己選的檔案.pdf');
   li('o_1kat50g6j1vebcf5kcp1a', n.log.files[0]); // 還在等待上傳的那一列
   await wait(60);
   check('雲端學務系統：上傳完把自己帶入的附件連結放進內容，別的檔案不動', !before.includes('show-file') && (n.log.saved.match(/show-file/g) || []).length === 2 && n.log.saved.includes(`href="/application/news-home/show-file/${id1}"`) && n.log.saved.includes(n.log.files[0]) && !n.log.saved.includes('自己選的檔案') && n.log.saved.includes('虛構研習活動'), n.log.saved);
-  up.remove();
+  again.remove();
   await wait(60);
   check('雲端學務系統：從列表刪除附件時，內容裡的連結也拿掉', !n.log.saved.includes('show-file') && n.log.saved.includes('虛構研習活動') && n.log.clicks.length === 0, n.log.saved);
 
@@ -482,11 +517,15 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   {
     let db = {};
     let tabs = [];
+    const folder = { now: null, set: 0, pick: null };
     const listeners = [];
     const page = async () => {
       const o = new JSDOM(fs.readFileSync(`${EXT}/options.html`, 'utf8').replace(/<script.*?<\/script>/g, ''), { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://options.test/' }).window;
       o.chrome = { runtime: { getManifest: () => m }, tabs: { create: async (x) => { tabs.push('開 ' + x.url); return { id: 77 }; }, getCurrent: async () => ({ id: 5 }), update: async (id) => tabs.push('回 ' + id), remove: async (id) => tabs.push('關 ' + id) }, storage: { local: { get: async (key) => ({ [key]: db[key] }), set: async (x) => { db = { ...db, ...JSON.parse(JSON.stringify(x)) }; for (const f of listeners) f(Object.fromEntries(Object.keys(x).map((k) => [k, { newValue: db[k] }])), 'local'); }, remove: async (key) => { delete db[key]; } }, onChanged: { addListener: (f) => listeners.push(f) } } };
-      for (const f of ['edition.js', 'sign-templates.js', 'options.js']) o.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
+      for (const f of ['edition.js', 'sign-templates.js', 'parser.js', 'save-folder.js']) o.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
+      Object.assign(o.GW_FOLDER, { get: async () => folder.now, set: async (h) => { folder.now = h; folder.set++; }, granted: async (h) => h.ok });
+      o.showDirectoryPicker = async () => { if (!folder.pick) throw new o.DOMException('取消', 'AbortError'); return folder.pick; };
+      for (const f of ['options.js']) o.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
       await wait(30);
       return o.document;
     };
@@ -541,6 +580,11 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     await wait(30);
     check('設定頁：抓類別打開該校的新增公告，抓完回到設定頁並關掉那個分頁', noUrl && asked.origin === 'https://example.chc.edu.tw' && tabs.join() === '開 https://example.chc.edu.tw/posts/create,回 5,關 77' && opts('school-kind') === ',一般公告,教務處' && /抓到 2 個類別/.test(msg(d3)[0]) && d3.activeElement === d3.getElementById('school-kind'), JSON.stringify([noUrl, asked, tabs, opts('school-kind'), msg(d3)]));
     tabs = [];
+    await press(d3, 'cloud-pick');
+    const before = d3.getElementById('cloud-school').textContent;
+    await store3.set({ gwPostSchool: { 'https://cloudschool.chc.edu.tw': '虛構縣示範國民小學' } });
+    check('設定頁：可以打開雲端學務系統選學校，並顯示登入的是哪一校', tabs.join() === '開 https://cloudschool.chc.edu.tw/list-school' && before === '您登入的學校' && d3.getElementById('cloud-school').textContent === '虛構縣示範國民小學', JSON.stringify([tabs, before]));
+    tabs = [];
     await press(d3, 'post-kind-grab');
     await store3.set({ gwPostGrab: { origin: 'https://example.chc.edu.tw', done: Date.now() } });
     const other = tabs.join();
@@ -553,6 +597,40 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     await press(d3, 'save');
     check('設定頁：選校網自帶公告時要填對網址才存', blocked && db.gwConfig.postSite === 'school' && db.gwConfig.schoolUrl === 'https://example.chc.edu.tw' && urlBox.value === 'https://example.chc.edu.tw', JSON.stringify([blocked, db.gwConfig.schoolUrl, msg(d3)]));
     check('設定頁：兩種校網的預設類別分開存', db.gwConfig.schoolKind === '教務處' && db.gwConfig.postKind === '活動訊息' && db.gwConfig.postInside === '內部' && d3.getElementById('cloud-row').hidden, JSON.stringify(db.gwConfig));
+    {
+      const f = await page();
+      const name = () => f.getElementById('folder-name').textContent;
+      const start = name();
+      await press(f, 'folder-pick');
+      const cancelled = name() === '下載／公文' && msg(f)[0] === '';
+      folder.pick = { name: '虛構公文', ok: true, requestPermission: async () => 'granted' };
+      await press(f, 'folder-pick');
+      const waiting = folder.set === 0 && name() === '虛構公文' && msg(f)[1] === 'warn';
+      await press(f, 'save');
+      check('設定頁：選了資料夾，按儲存才生效；取消不會改', start === '下載／公文' && cancelled && waiting && folder.now === folder.pick && folder.set === 1, JSON.stringify([start, cancelled, waiting, folder.set]));
+      folder.pick.ok = false;
+      const f2 = await page();
+      const need = !f2.getElementById('folder-allow').hidden && /每次造訪時允許/.test(f2.getElementById('folder-note').textContent);
+      folder.pick.requestPermission = async () => { folder.pick.ok = true; return 'granted'; };
+      await press(f2, 'folder-allow');
+      check('設定頁：資料夾還沒授權時提醒，按「允許寫入」後消失', need && f2.getElementById('folder-allow').hidden);
+      await press(f2, 'folder-reset');
+      await press(f2, 'save');
+      check('設定頁：可以改回「下載」', folder.now === null && f2.getElementById('folder-name').textContent === '下載／公文' && f2.getElementById('folder-reset').hidden);
+      const fmt = f2.getElementById('save-folder-format');
+      const was = f2.getElementById('folder-sample').textContent;
+      fmt.value = 'date_title';
+      fmt.dispatchEvent(new f2.defaultView.Event('change', { bubbles: true }));
+      check('設定頁：資料夾名稱的範例跟著選項變', /115年12月／1150000457_/.test(was) && /115年12月／1151215_/.test(f2.getElementById('folder-sample').textContent), was);
+      const eg = () => ['folder-sample', 'main-sample', 'att-sample'].map((id) => f2.getElementById(id).textContent);
+      const flip = (id) => { const x = f2.getElementById(id); x.checked = !x.checked; x.dispatchEvent(new f2.defaultView.Event('change', { bubbles: true })); return eg(); };
+      const [e0, e1, e2] = [eg(), flip('include-docno-main'), flip('append-file-type')];
+      check('設定頁：存檔名稱範例即時跟著每個選項變', e0[0].startsWith('下載／公文／115年12月／') && !/^1151215/.test(e0[1]) && /^1151215函-.*（公文）\.pdf$/.test(e1[1]) && e1[2] === '虛構閱讀推廣研習實施計畫.pdf' && /\(PDF\)\.pdf$/.test(e2[1]) && e2[2] === '虛構閱讀推廣研習實施計畫(PDF).pdf', JSON.stringify([e0, e1, e2]));
+      check('設定頁：不再出現已刪掉的說明', !/校網只是顯示|每個人能用的類別/.test(f2.body.textContent));
+      const hidden = [...f2.querySelectorAll('input, select, textarea')].filter((x) => !x.getAttribute('aria-label') && !x.closest('label') && !f2.querySelector(`label[for="${x.id}"]`));
+      check('設定頁：每個欄位和圖示按鈕都有名稱', !hidden.length && [...f2.querySelectorAll('button.del')].every((x) => x.getAttribute('aria-label')), hidden.map((x) => x.id).join());
+      check('設定頁：左邊選單都對得到區塊', [...f2.querySelectorAll('nav a')].every((a) => f2.querySelector(a.getAttribute('href'))));
+    }
     const d2 = await page();
     check('設定頁：重新打開時預設類別還在', d2.getElementById('school-kind').value === '教務處' && d2.getElementById('post-kind').value === '活動訊息' && d2.getElementById('post-inside').value === '內部');
     await d2.defaultView.chrome.storage.local.set({ gwPostKinds: { 'https://example.chc.edu.tw': ['一般公告'] } });
@@ -628,6 +706,7 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   const ev = { addListener() {} };
   bg.importScripts = () => {};
   bg.chrome = { downloads: { download: async (o) => dl.got.push(o.filename), search: async ({ id }) => [{ id, state: (dl.asked += 1) > 1 ? 'complete' : 'in_progress' }], show: (id) => dl.shown.push([id, dl.asked]) }, runtime: { onInstalled: ev, onMessage: ev }, action: { onClicked: ev }, storage: { local: {} } };
+  bg.eval(fs.readFileSync(`${EXT}/save-folder.js`, 'utf8') + ';GW_FOLDER.get = async () => null;');
   bg.eval(fs.readFileSync(`${EXT}/background.js`, 'utf8') + '\n;globalThis.__save = saveEmailFiles;');
   const sv = await bg.__save({ subject: '虛構研習', reveal: true, files: [{ name: 'a.pdf', b64: 'JVBERg==' }, { name: 'b.pdf', b64: 'JVBERg==' }] });
   check('背景程式：附件存完才打開資料夾', sv.ok && sv.saved === 2 && sv.shown && dl.got.length === 2 && JSON.stringify(dl.shown) === '[[2,2]]', JSON.stringify([sv, dl]));
@@ -700,10 +779,48 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     const e0 = { addListener() {} };
     b.importScripts = () => {};
     b.chrome = { downloads: { download: async (o) => got.push(o.filename) }, storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: e0 }, runtime: { onInstalled: e0, onMessage: e0, onStartup: e0 }, action: { onClicked: e0 }, tabs: { onUpdated: e0, onRemoved: e0 } };
+    b.eval(fs.readFileSync(`${EXT}/save-folder.js`, 'utf8') + ';GW_FOLDER.get = async () => null;');
     for (const f of ['edition.js', 'calendar.js', 'parser.js']) b.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
-    b.eval(fs.readFileSync(`${EXT}/background.js`, 'utf8') + '\n;globalThis.__hand2 = handleHandoff; globalThis.__mail2 = prepareEmail;');
+    b.eval(fs.readFileSync(`${EXT}/background.js`, 'utf8') + '\n;dbDo = async () => {}; globalThis.__hand2 = handleHandoff; globalThis.__mail2 = prepareEmail;');
     const sv2 = await b.__hand2({ action: 'save', meta: h.meta, files: h.files });
     check('公告簽收→存檔：附件用原檔名，連同公告內容存到編號與標題的資料夾', sv2.saved === 4 && got.every((x) => x.startsWith('公文/115年12月/99999_')) && got.some((x) => x.endsWith('/實施計畫.pdf')) && got.some((x) => x.endsWith('（公告內容）.pdf')), got.join());
+    // 自己選的資料夾：假的資料夾，介面和瀏覽器的一樣
+    {
+      const err = (name) => Object.assign(new Error(name), { name });
+      const mk = (name) => ({ name, dirs: {}, files: {},
+        async getDirectoryHandle(n) { if (this.gone) throw err('NotFoundError'); return (this.dirs[n] ||= mk(n)); },
+        async getFileHandle(n, o) { if (/\.lnk$/.test(n)) throw err('TypeError'); if (!(n in this.files) && !(o && o.create)) throw err('NotFoundError'); this.files[n] ??= 0; return { createWritable: async () => ({ write: async (x) => { this.files[n] = x.length; }, close: async () => {}, abort: async () => {} }) }; } });
+      const tree = (d, p = '') => [...Object.keys(d.files).map((n) => p + n), ...Object.entries(d.dirs).flatMap(([n, x]) => tree(x, `${p}${n}/`))];
+      let ok = true;
+      const jobs = [];
+      const opened = [];
+      let root = mk('虛構公文');
+      Object.assign(b.GW_FOLDER, { get: async () => root, granted: async () => ok, addJob: async (j) => jobs.push(j) });
+      b.crypto.randomUUID ||= () => 'j1';
+      b.chrome.tabs.query = async () => [{ id: 9 }];
+      b.chrome.tabs.create = async (o) => opened.push(o.url);
+      const save = (action, files = h.files) => b.__hand2({ action, meta: h.meta, files });
+      got.length = 0;
+      const a = await save('save');
+      const t = tree(root);
+      check('自選資料夾：檔案寫進選的資料夾，不多一層「公文」，也不再存到下載', a.saved === 4 && a.where === '虛構公文／115年12月' && !got.length && t.length === 4 && t.every((x) => x.startsWith('115年12月/99999_')), JSON.stringify([a, t, got]));
+      await save('save');
+      check('自選資料夾：同一件再存一次會蓋掉，不會變兩份', tree(root).length === 4);
+      const m1 = await b.GW_FOLDER.store('公文轉寄/虛構', [{ name: 'a.pdf', b64: 'JVBERg==' }, { name: 'a.pdf', b64: 'JVBERg==' }], true);
+      check('自選資料夾：轉寄附件同名時加編號', m1.saved === 2 && tree(root).filter((x) => x.startsWith('公文轉寄/')).join() === '公文轉寄/虛構/a.pdf,公文轉寄/虛構/a(2).pdf', tree(root).join());
+      const bad = await save('save', [...h.files.slice(0, 1), { name: '捷徑.lnk', b64: 'JVBERg==' }]).catch((e) => e.message);
+      check('自選資料夾：Chrome 不讓存的檔案說清楚是哪一個，其他照存', /捷徑/.test(bad) && /其他 1 個已存好/.test(bad), JSON.stringify(bad));
+      ok = false;
+      const w = await save('save');
+      check('自選資料夾：還沒授權時不寫檔，先留著並打開「允許存檔」', w.asking && w.saved === 0 && jobs.length === 1 && jobs[0].files.length === 4 && jobs[0].sub.startsWith('115年12月/') && opened.join() === 'save.html?back=9', JSON.stringify([w, opened]));
+      ok = true;
+      root = Object.assign(mk('虛構隨身碟'), { gone: true });
+      const gone = await save('save').catch((e) => e.message);
+      opened.length = 0;
+      const post = await save('post').catch((e) => ({ error: e.message }));
+      check('自選資料夾：資料夾不見時說明原因；送校網照樣打開公告頁', /找不到「虛構隨身碟」/.test(gone) && post.ok && /找不到/.test(post.saveError) && opened.some((u) => u.includes('#gongwen-handoff')), JSON.stringify([gone, post, opened]));
+      b.GW_FOLDER.get = async () => null;
+    }
     const p2 = await boe('email', { reply: (msg) => (msg.type === 'GW_PREPARE_EMAIL' ? b.__mail2(msg) : { ok: true }) });
     const modal = p2.d.getElementById('gw-email-modal');
     const atts = modal ? [...modal.querySelectorAll('.gw-email-att')].map((x) => `${x.querySelector('input').checked ? 1 : 0}${x.children[1].textContent}`) : [];

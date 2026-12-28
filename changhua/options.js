@@ -23,7 +23,7 @@
   }
   function delButton(row, label) {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = '刪除'; b.setAttribute('aria-label', label);
+    b.type = 'button'; b.className = 'del'; b.textContent = '🗑'; b.title = label; b.setAttribute('aria-label', label);
     b.addEventListener('click', () => { row.remove(); touch(); });
     return b;
   }
@@ -77,10 +77,7 @@
     name.type = 'text'; name.value = g.name; name.placeholder = '群組名稱'; name.setAttribute('aria-label', '群組名稱');
     const to = document.createElement('input');
     to.type = 'text'; to.value = g.to; to.placeholder = 'a@chc.edu.tw, b@chc.edu.tw'; to.setAttribute('aria-label', '信箱');
-    const del = document.createElement('button');
-    del.type = 'button'; del.textContent = '刪除';
-    del.addEventListener('click', () => { row.remove(); touch(); });
-    row.append(name, to, del);
+    row.append(name, to, delButton(row, '刪除這個群組'));
     $('groups').append(row);
   }
 
@@ -88,6 +85,8 @@
   const CLOUD = new URL(globalThis.GW_EDITION.newsUrl).origin;
   const schoolOrigin = () => globalThis.gwSchoolOrigin($('school-url').value);
   let kinds = {};
+  // 上次讀類別或送校網時，頁面上寫的學校
+  const showCloudSchool = (all) => { $('cloud-school').textContent = (all && all[CLOUD]) || '您登入的學校'; };
   function putKinds(id, names = [], value = $(id).value) {
     const gone = value && !names.includes(value); // 已經存的先留著，讓人看得到
     $(id).replaceChildren(new Option('不預設，每次自己選', ''), ...names.map((n) => new Option(n, n)),
@@ -101,7 +100,7 @@
   let grabTab = null; // 只關自己打開的分頁
   async function grab(url, origin) {
     await chrome.storage.local.set({ gwPostGrab: { origin, ts: Date.now() } });
-    say('正在抓類別，讀完會自動回來。如果停在登入頁，請先登入，再回來按一次', 'warn');
+    say('正在抓類別，讀完會自動回來。如果停在選學校或登入頁，請先選好並登入，再回來按一次', 'warn');
     grabTab = { origin, id: (await chrome.tabs.create({ url }) || {}).id };
   }
   function grabbed(g) {
@@ -119,6 +118,51 @@
     $('cloud-row').hidden = school;
   }
 
+  // 存檔位置：選好先記著，按「儲存」才生效
+  const F = globalThis.GW_FOLDER;
+  let dir = null;
+  let dirChanged = false;
+  // 存檔名稱範例：用真正存檔的命名程式算，選項一改就跟著變
+  function sample() {
+    const P = globalThis.GongwenParser;
+    const file = '1150000457_ATTACH1.pdf';
+    const g = { docNo: '1150000457', date: '115/12/15', docType: '函', subject: '檢送「虛構閱讀推廣研習」實施計畫一份，請查照。', attachmentMap: [{ file, name: '虛構閱讀推廣研習實施計畫' }] };
+    const opts = { saveFolderFormat: $('save-folder-format').value, includeDocNoInMain: $('include-docno-main').checked, appendFileType: $('append-file-type').checked };
+    const [, ...rest] = P.buildSaveFolder(g, g, opts).path.split('/');
+    $('folder-sample').textContent = [$('folder-name').textContent, ...rest].join('／');
+    $('main-sample').textContent = P.mainDocFileName(g, opts);
+    $('att-sample').textContent = P.renameAttachment(file, g, { total: 1, order: 1, appendFileType: opts.appendFileType });
+  }
+  async function showFolder() {
+    const now = dir;
+    const ok = !now || await F.granted(now).catch(() => false);
+    if (now !== dir) return;
+    $('folder-name').textContent = now ? now.name : '下載／公文';
+    sample();
+    $('folder-reset').hidden = !now;
+    $('folder-allow').hidden = ok;
+    $('folder-note').className = ok ? 'note' : 'note warn';
+    $('folder-note').textContent = !now ? '想存到別的地方，例如 D 槽或桌面上的資料夾，按「選擇資料夾」。'
+      : ok ? '之後 Chrome 會再問一次能不能寫入，請選「每次造訪時允許」，就不會一直問。'
+        : 'Chrome 還沒有允許寫入這個資料夾。按「允許寫入」，選「每次造訪時允許」。';
+  }
+  async function pickFolder() {
+    if (!window.showDirectoryPicker) return say('這個瀏覽器不能自選資料夾，請改用新版的 Chrome 或 Edge', 'err');
+    try {
+      dir = await window.showDirectoryPicker({ id: 'gongwen', mode: 'readwrite' });
+    } catch (e) {
+      if (e.name !== 'AbortError') say('沒有選到資料夾：' + e.message, 'err'); // AbortError 是使用者自己取消
+      return;
+    }
+    dirChanged = true; touch(); await showFolder();
+  }
+  async function allowFolder() {
+    const r = await dir.requestPermission({ mode: 'readwrite' }).catch((e) => e.message);
+    await showFolder();
+    if (r === 'granted') say('✓ 可以寫入這個資料夾了', dirty ? 'warn' : '');
+    else say('Chrome 沒有允許寫入，可以再按一次，或重新選資料夾', 'err');
+  }
+
   function render() {
     const ui = globalThis.GW_UI_BUTTONS || {};
     $('save-folder-format').value = FORMATS.includes(cfg.saveFolderFormat) ? cfg.saveFolderFormat : FORMATS[0];
@@ -134,6 +178,7 @@
       const v = cfg.uiButtons && cfg.uiButtons[k];
       $('btn-show-' + k).checked = typeof v === 'boolean' ? v : ui[k] !== false;
     }
+    sample();
     $('groups').replaceChildren();
     for (const g of cfg.emailGroups || []) addGroup(g);
     $('classes').replaceChildren();
@@ -204,6 +249,8 @@
       reviewTemplates: { check: [], ...cfg.reviewTemplates, on: reviews.length > 0, co: reviews },
     };
     try {
+      if (dirChanged) await F.set(dir);
+      dirChanged = false;
       await chrome.storage.local.set({ gwConfig: cfg });
       dirty = false;
       $('school-url').value = school;
@@ -228,15 +275,33 @@
     $('school-url').classList.remove('bad');
     return grab(o + '/posts/create', o);
   });
+  $('cloud-pick').addEventListener('click', () => chrome.tabs.create({ url: CLOUD + '/list-school' }));
+  chrome.storage.local.get('gwPostSchool').then((r) => showCloudSchool(r && r.gwPostSchool));
   chrome.storage.local.get('gwPostKinds').then((r) => { kinds = (r && r.gwPostKinds) || {}; listKinds(); });
   document.querySelector('main').addEventListener('input', touch);
   window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); }); // 還沒存就關頁面時提醒
+  for (const id of ['save-folder-format', 'include-docno-main', 'append-file-type']) $(id).addEventListener('change', sample);
+  $('folder-pick').addEventListener('click', pickFolder);
+  $('folder-allow').addEventListener('click', allowFolder);
+  $('folder-reset').addEventListener('click', () => { dir = null; dirChanged = true; touch(); showFolder(); });
+  F.get().then((h) => { if (!dirChanged) dir = h || null; }, () => {}).then(showFolder);
+  // 左邊選單標出目前看到哪一區
+  const links = [...document.querySelectorAll('nav a')];
+  const spy = () => {
+    const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+    const seen = links.filter((a) => document.querySelector(a.hash).getBoundingClientRect().top < 140);
+    const cur = end ? links.at(-1) : seen.at(-1) || links[0];
+    for (const a of links) { if (a === cur) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); };
+  };
+  addEventListener('scroll', spy, { passive: true });
+  spy();
   $('open-odis').addEventListener('click', () => chrome.tabs.create({ url: globalThis.GW_EDITION.odisUrl }));
   chrome.storage.local.get('gwConfig').then((r) => { cfg = (r && r.gwConfig) || {}; render(); return chrome.storage.local.get('gwFix'); }).then((r) => showFix(r && r.gwFix));
   // 設定頁已經開著時，從公文製作視窗存進檔號或要求修改，也要跟著更新
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area !== 'local') return;
     if (ch.gwPostKinds) { kinds = ch.gwPostKinds.newValue || {}; listKinds(); }
+    if (ch.gwPostSchool) showCloudSchool(ch.gwPostSchool.newValue);
     if (ch.gwPostGrab) grabbed(ch.gwPostGrab.newValue);
     if (ch.gwConfig && ch.gwConfig.newValue && JSON.stringify(ch.gwConfig.newValue) !== JSON.stringify(cfg)) {
       const known = new Set([...$('classes').children].map((r) => r.querySelector('input').value.trim()));

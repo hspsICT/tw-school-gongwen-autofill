@@ -166,7 +166,7 @@
       const td = tr.querySelector('td[data-th="編號"]');
       if (!td || td.querySelector('.gw-boe')) continue;
       const wrap = globalThis.GW_ODIS.makeButtons(document, (setMsg, action) => getJob(a.href, setMsg, action));
-      const tip = { post: '讀取公告與附件，打開新增公告的頁面並填好；儲存由您自己按', save: '把公告內容與附件存到「下載／公文」資料夾', email: '把公告與附件整理成 Email 草稿，方便轉寄同仁' };
+      const tip = { post: '讀取公告與附件，打開新增公告的頁面並填好；儲存由您自己按', save: '把公告內容與附件存起來，預設在「下載／公文」；要換資料夾請到「我的設定」', email: '把公告與附件整理成 Email 草稿，方便轉寄同仁' };
       const name = { post: '送校網', save: '存檔', email: '轉寄' }; // 不放圖示，三個才排得進一行
       for (const k of Object.keys(tip)) Object.assign(wrap.querySelector('.gw-btn.' + k), { title: tip[k], textContent: name[k] });
       wrap.querySelector('.gw-btn.more').remove();

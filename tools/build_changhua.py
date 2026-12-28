@@ -23,7 +23,7 @@ SRC = ROOT / 'extension'
 CH = ROOT / 'changhua'
 OUT = ROOT / 'dist' / 'changhua'
 FILES = ['background.js', 'diag.js', 'edms-main.js', 'edms.js', 'odis.js', 'parser.js', 'sign-templates.js']
-OWN = ['manifest.json', 'edition.js', 'icons.js', 'gmail-attach.js', 'calendar.js', 'post-common.js', 'news.js', 'news-main.js', 'school.js', 'school-main.js', 'boe-pdf.js', 'boe.js', 'options.html', 'options.js']  # 彰化自己的檔案，整份取代
+OWN = ['manifest.json', 'edition.js', 'icons.js', 'save-folder.js', 'save.html', 'save.js', 'ui.css', 'gmail-attach.js', 'calendar.js', 'post-common.js', 'news.js', 'news-main.js', 'school.js', 'school-main.js', 'boe-pdf.js', 'boe.js', 'options.html', 'options.js']  # 彰化自己的檔案，整份取代
 DIRS = ['icons', 'vendor']
 ODIS = 'https://gdms.chcg.gov.tw/'
 EDMS = 'https://edms.chcg.gov.tw/'  # 公文製作視窗
@@ -56,6 +56,13 @@ PATCHES = {
         ("    await forgetWrongOffice(cfg, cfg.gwConfig && cfg.gwConfig.office);\n    targetUrl = resolveCreateUrl(cfg, DEFAULT_CREATE_URL);\n", "    const school = !!cfg.gwConfig && cfg.gwConfig.postSite === 'school';\n    targetUrl = school ? gwSchoolOrigin(cfg.gwConfig.schoolUrl) : EDITION.newsUrl;\n    if (!targetUrl) throw new Error('請先到「我的設定」填好校網網址');\n    if (school) targetUrl += '/posts/create';\n", 1),
         ("    targetUrl = await ensureFullNewsCreateUrl(targetUrl, cfg.gwConfig && cfg.gwConfig.office);\n", '', 1),
         (r'edms\.tycg\.gov\.tw', r'edms\.chcg\.gov\.tw', 3),
+        # 存到自己選的資料夾（save-folder.js）；沒有選就照舊存到「下載」
+        ("importScripts('gmail-attach.js', 'calendar.js');", "importScripts('gmail-attach.js', 'calendar.js', 'save-folder.js');", 1),
+        ("  let n = 0;\n  for (const [i, f] of files.entries()) {\n", "  const own = await GW_FOLDER.store(folder, files.map((f, i) => ({ ...f, name: names[i] })));\n  if (own) return { ...own, folder };\n  let n = 0;\n  for (const [i, f] of files.entries()) {\n", 1),
+        ("    ({ saved, folder } = await saveCopies(meta, files, nameOpts));\n", "    // 送校網時存檔失敗不擋公告，另外說明\n    try { own = await saveCopies(meta, files, nameOpts); ({ saved, folder } = own); } catch (e) { if (action !== 'post') throw e; own = { saveError: e.message }; }\n", 1),
+        ("  let saved = 0;\n  let folder = '';\n", "  let saved = 0;\n  let folder = '';\n  let own = {};\n", 1),
+        ("  return { ok: true, saved, folder };\n}\n", "  if (own.asking) await GW_FOLDER.ask();\n  return { ok: true, saved, folder, where: own.where || '', asking: !!own.asking, saveError: own.saveError || '' };\n}\n", 1),
+        ("  let n = 0;\n  for (let i = 0; i < files.length; i++) {\n    const f = files[i];\n    if (!f || !f.b64) continue;\n    lastId", "  const own = await GW_FOLDER.store(folder, files.map((f, i) => ({ ...f, name: names[i] })).filter((f) => f.b64), true);\n  if (own && own.asking) await GW_FOLDER.ask();\n  if (own) return { ok: true, folder, ...own };\n  let n = 0;\n  for (let i = 0; i < files.length; i++) {\n    const f = files[i];\n    if (!f || !f.b64) continue;\n    lastId", 1),
     ],
     # 簽辦只填便簽、歸檔只開到「線上簽核傳送」：頁面世界這一層也擋掉自動傳送與代按「確定」
     'edms-main.js': [
@@ -201,6 +208,13 @@ PATCHES = {
          '彰化版目前提供送校網（填好校網公告，不自動儲存）、存檔、簽辦與會辦意見（填便簽，不自動傳送）、歸檔（「確定」自己按）、轉寄、日曆、無障礙 HTML 與限辦提醒。', 1),
         ('<a class="gw-og-btn" href="https://cagoooo.github.io/Akai/wish/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">💬 回饋／許願</a>\n        ', '', 1),
         ('a@school.tyc.edu.tw, b@school.tyc.edu.tw', 'a@chc.edu.tw, b@chc.edu.tw', 1),
+        # 存到自己選的資料夾
+        ("${res.saved ? '，並存檔' : ''}", "${res.saveError ? `，但沒有存檔：${res.saveError}` : res.asking ? '；要存檔請在剛打開的分頁按「允許存檔」' : res.saved ? '，並存檔' : ''}", 1),
+        (": `✓ 已存 ${res.saved} 個檔案到下載／公文`);", ": res.asking ? '⚠ 還沒有存：請在剛打開的分頁按「允許存檔」' : `✓ 已存 ${res.saved} 個檔案到${res.where ? `「${res.where}」` : '下載／公文'}`);", 1),
+        ("save.title = '把本文與附件存到「下載／公文」資料夾（可在「我的設定」自選發文日期或文號在前）';", "save.title = '把本文與附件存起來，預設在「下載／公文」；要換資料夾請到「我的設定」';", 1),
+        ("      if (!r.ok) return r;\n      if (!again) {", "      if (!r.ok || r.asking) return r;\n      if (!again) {", 1),
+        ("      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n", "      : r.asking ? '附件還沒有存：請在剛打開的分頁按「允許存檔」'\n      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n", 1),
+        ("個附件在「下載／${r.folder}」", "個附件在「${r.where || `下載／${r.folder}`}」", 1),
     ],
 }
 
@@ -226,7 +240,8 @@ def check(out: Path):
         need += cs['js']
     for args in re.findall(r'importScripts\(([^)]*)\)', (out / 'background.js').read_text(encoding='utf-8')):
         need += re.findall(r"'([^']+)'", args)
-    need += re.findall(r'<script src="([^"]+)"', (out / 'options.html').read_text(encoding='utf-8'))
+    for page in ('options.html', 'save.html'):
+        need += re.findall(r'(?:<script src|<link rel="stylesheet" href|<img src)="([^"]+)"', (out / page).read_text(encoding='utf-8'))
     missing = sorted({f for f in need if not (out / f).exists()})
     if missing:
         raise BuildError('缺檔：' + '、'.join(missing))

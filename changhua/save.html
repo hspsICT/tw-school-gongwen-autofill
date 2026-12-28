@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>公文小幫手彰化版：允許存檔</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="ask">
+<main class="card">
+  <h1>允許存檔到「<span id="name"></span>」</h1>
+  <p id="lead">Chrome 需要您同意，外掛才能把檔案寫進這個資料夾。</p>
+  <ul id="list"></ul>
+  <p class="note" id="tip">按下後 Chrome 會問一次，請選<b>「每次造訪時允許」</b>，以後存檔就不會再問。選「這次允許」的話，下次還會再問。</p>
+  <p id="msg" role="status"></p>
+  <div class="actions" id="actions">
+    <button type="button" id="allow" class="pri">允許存檔</button>
+    <button type="button" id="fallback">這次改存到「下載」</button>
+  </div>
+</main>
+<script src="edition.js"></script>
+<script src="icons.js"></script>
+<script src="save-folder.js"></script>
+<script src="save.js"></script>
+</body>
+</html>

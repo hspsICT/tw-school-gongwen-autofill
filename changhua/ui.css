@@ -1,0 +1,42 @@
+/* 設定頁與「允許存檔」頁共用的外觀 */
+:root {
+  color-scheme: light;
+  --bg: #f3f6f4; --card: #fff; --ink: #1c2a21; --muted: #4c5d53; --line: #d9e2dc; --field: #83968b;
+  --brand: #2f6f3e; --brand-deep: #245731; --tint: #e9f3ec; --focus: #1d4ed8;
+  --err: #b42318; --err-bg: #fdf0ee; --warn: #8a4b00; --warn-bg: #fff6e5;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; }
+h1, h2, h3, p { margin: 0; text-wrap: pretty; }
+a { color: var(--brand-deep); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+.note { color: var(--muted); font-size: 14px; }
+
+button { font: inherit; font-weight: 700; min-height: 40px; padding: 6px 16px; border: 1px solid var(--field); border-radius: 8px; background: #fff; color: var(--brand-deep); cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s; }
+button:hover { background: var(--tint); border-color: var(--brand); }
+button.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+button.pri:hover { background: var(--brand-deep); border-color: var(--brand-deep); }
+button:disabled { opacity: .55; cursor: default; }
+button.text { border-color: transparent; background: none; padding-inline: 10px; }
+button.text:hover { background: var(--tint); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+select, textarea, input[type=text] { font: inherit; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid var(--field); border-radius: 8px; background: #fff; color: inherit; transition: border-color .15s; }
+select:hover, textarea:hover, input[type=text]:hover { border-color: var(--brand); }
+textarea { resize: vertical; display: block; }
+::placeholder { color: #66776c; opacity: 1; }
+.bad { border-color: var(--err) !important; background: var(--err-bg) !important; }
+
+/* 允許存檔 */
+.ask { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+.ask .card { width: min(520px, 100%); display: grid; gap: 14px; }
+.ask h1 { font-size: 22px; line-height: 1.4; overflow-wrap: anywhere; }
+.ask ul { margin: 0; padding: 10px 14px 10px 32px; background: var(--bg); border-radius: 8px; overflow-wrap: anywhere; }
+.ask ul:empty, .ask #msg:empty { display: none; }
+.ask .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#msg { font-weight: 700; }
+#msg.err { color: var(--err); }
+#msg.warn { color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
