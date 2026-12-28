@@ -1,5 +1,9 @@
 # 公文自動填入小幫手（台灣學校公文自動化 Chrome 擴充功能）
 
+> **📍 這個分支是彰化縣學校版**（公文系統 `gdms.chcg.gov.tw`、教育處新雲端公告簽收、雲端學務系統與校網公告）。
+> 👉 [彰化版說明與安裝](changhua/README.md)｜[下載](https://github.com/hspsICT/tw-school-gongwen-autofill/releases)
+> 以下是阿凱老師原版（桃園市）的說明，網址與功能不完全適用彰化。
+
 <p align="center">
   <img src="docs/store/promo-440x280.png" alt="公文自動填入小幫手主視覺" width="440">
 </p>

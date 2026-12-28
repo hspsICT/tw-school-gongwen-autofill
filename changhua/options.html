@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>公文小幫手彰化版：我的設定</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f6f5; color: #1c2a21; font: 16px/1.65 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 120px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .sub { margin: 0 0 24px; color: #46564c; }
+  section { background: #fff; border: 1px solid #d5ddd8; border-radius: 10px; padding: 20px; margin: 0 0 16px; }
+  label.row { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+  input[type=checkbox] { width: 18px; height: 18px; margin: 5px 0 0; flex: none; }
+  select, textarea, input[type=text] { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid #8fa398; border-radius: 6px; background: #fff; color: inherit; }
+  small { color: #46564c; display: block; font-size: 14px; }
+  .cls-row { display: grid; grid-template-columns: 140px 1fr 110px auto; gap: 8px; margin: 0 0 8px; }
+  .tpl-row { display: grid; grid-template-columns: 1fr 180px auto; gap: 8px; margin: 0 0 12px; }
+  .rv-row { display: grid; grid-template-columns: 180px 1fr auto; gap: 8px; margin: 0 0 8px; }
+  .tpl-row textarea { grid-column: 1 / -1; }
+  h3 { font-size: 16px; margin: 20px 0 8px; }
+  .bad { border-color: #b42318 !important; }
+  .pick { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .grp { display: grid; grid-template-columns: 160px 1fr auto; gap: 8px; margin: 0 0 8px; }
+  button { font: inherit; padding: 8px 16px; border: 1px solid #2f6f3e; border-radius: 6px; background: #fff; color: #2f6f3e; cursor: pointer; }
+  button.pri { background: #2f6f3e; color: #fff; font-weight: 700; }
+  :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+  footer { position: fixed; inset: auto 0 0 0; background: #fff; border-top: 1px solid #d5ddd8; }
+  footer div { max-width: 760px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
+  #msg { margin-right: auto; font-weight: 700; }
+  #msg.err { color: #b42318; }
+  #msg.warn { color: #8a4b00; }
+  .credit { font-size: 14px; color: #46564c; }
+  @media (max-width: 560px) { .grp, .cls-row, .tpl-row, .rv-row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>公文小幫手彰化版</h1>
+  <p class="sub"><span id="ver"></span>　存檔、轉寄、送校網不用設定；簽辦要先填檔號。</p>
+
+  <section>
+    <h2>存檔</h2>
+    <label for="save-folder-format">資料夾名稱</label>
+    <select id="save-folder-format">
+      <option value="docno_title">文號_精簡主旨（1150000457_研習實施計畫）</option>
+      <option value="date_title">發文日期_精簡主旨（1151215_研習實施計畫）</option>
+      <option value="date_subject">發文日期_完整主旨</option>
+      <option value="date_docno_title">發文日期_文號_精簡主旨</option>
+    </select>
+    <small>檔案存在「下載／公文／年月／」底下。</small>
+    <label class="row"><input type="checkbox" id="include-docno-main"><span>本文檔名加上發文日期</span></label>
+    <label class="row"><input type="checkbox" id="append-file-type"><span>附件檔名結尾標示格式，例如 (PDF)、(Excel)</span></label>
+  </section>
+
+  <section>
+    <h2>簽辦</h2>
+    <small>按「✍ 簽辦」選範本，會把檔號、決行層級、擬辦內容填進便簽。不會儲存或傳送，檢查後自己按。</small>
+    <h3>常用檔號</h3>
+    <div id="classes"></div>
+    <button type="button" id="add-class">新增檔號</button>
+    <small>分類號、案次號照自己以前辦過的公文填，01 和 1 不一樣。也可以在公文製作的「檔號設定」視窗點好分類號，按「存進我的設定」。</small>
+    <h3>擬辦範本</h3>
+    <div id="templates"></div>
+    <button type="button" id="add-template">新增範本</button>
+    <h3>會辦意見</h3>
+    <div id="reviews"></div>
+    <button type="button" id="add-review">新增意見</button>
+    <small>受會公文按紫色「✍ 會辦」時的選項。便簽已經有內容時不會填入。</small>
+  </section>
+
+  <section>
+    <h2>清單上的按鈕</h2>
+    <label class="row"><input type="checkbox" id="btn-show-post"><span>📤 送校網<small>打開新增公告的頁面並填好，同時存檔一份</small></span></label>
+    <label class="row"><input type="checkbox" id="btn-show-save"><span>📥 存檔</span></label>
+    <label class="row"><input type="checkbox" id="btn-show-sign"><span>✍ 簽辦、會辦</span></label>
+    <label class="row"><input type="checkbox" id="btn-show-archive"><span>🗄 歸檔<small>只在決行、結案方式「存查」的公文出現。打開「傳送歸檔」並核對對象，「確定」和 PIN 碼由您自己處理</small></span></label>
+    <label class="row"><input type="checkbox" id="btn-show-email"><span>✉ 轉寄</span></label>
+  </section>
+
+  <section>
+    <h2>送校網</h2>
+    <label for="post-site">公告發在哪裡</label>
+    <select id="post-site">
+      <option value="cloudschool">雲端學務系統 cloudschool（校網只是顯示）</option>
+      <option value="school">校網自帶的公告系統（公告網址像 https://學校.chc.edu.tw/posts）</option>
+    </select>
+    <div id="cloud-row">
+      <label for="post-kind">預設的訊息分類</label>
+      <div class="pick"><select id="post-kind"></select><button type="button" id="post-kind-grab">抓我的類別</button></div>
+      <label for="post-inside">是否為內部文件</label>
+      <select id="post-inside">
+        <option value="">不預設，每次自己選</option>
+        <option value="公開">公開</option>
+        <option value="內部">內部</option>
+      </select>
+    </div>
+    <div id="school-row" hidden>
+      <label for="school-url">校網網址</label>
+      <input type="text" id="school-url" placeholder="https://學校代碼.chc.edu.tw">
+      <label for="school-kind">預設的公告類別</label>
+      <div class="pick"><select id="school-kind"></select><button type="button" id="school-kind-grab">抓我的類別</button></div>
+    </div>
+    <label for="post-prefix">公告標題開頭</label>
+    <input type="text" id="post-prefix" maxlength="20" placeholder="不加">
+    <small>預設留空，不加；想加可以填「轉知-」之類的文字。每個人能用的類別不一樣：按「抓我的類別」會打開新增公告的頁面，讀完自動回來，不會新增公告。上傳和儲存的按鈕由您自己按。</small>
+  </section>
+
+  <section>
+    <h2>常用轉寄群組</h2>
+    <div id="groups"></div>
+    <button type="button" id="add-group">新增群組</button>
+    <small>填好後要按右下角「儲存」，轉寄視窗才會出現。只存在這台電腦；多個信箱用逗號分開，最多 10 組。</small>
+  </section>
+
+  <p class="credit">改作自 <a href="https://github.com/cagoooo/tw-school-gongwen-autofill" target="_blank" rel="noopener noreferrer">公文自動填入小幫手</a>（阿凱老師，桃園市龍潭區石門國民小學，MIT 授權）與 <a href="https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung" target="_blank" rel="noopener noreferrer">臺中版</a>（jung915st）。</p>
+</main>
+<footer><div>
+  <span id="msg" role="status"></span>
+  <button type="button" id="open-odis">開啟公文系統</button>
+  <button type="button" id="save" class="pri">儲存</button>
+</div></footer>
+<script src="edition.js"></script>
+<script src="sign-templates.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

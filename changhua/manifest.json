@@ -1,0 +1,139 @@
+{
+  "manifest_version": 3,
+  "name": "公文自動填入小幫手（彰化縣公文系統）",
+  "short_name": "公文小幫手彰化版",
+  "version": "0.7.6",
+  "description": "彰化縣學校公文系統的承辦小幫手：下載公文時自動整理檔名，並把常用的簽辦意見和校網公告先填好，檢查後由您自己送出。全部在本機執行，不接外部 AI。",
+  "permissions": [
+    "storage",
+    "downloads",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://gdms.chcg.gov.tw/*",
+    "https://mail.google.com/mail/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_title": "公文小幫手彰化版：我的設定",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gdms.chcg.gov.tw/USER/*",
+        "https://gdms.chcg.gov.tw/LIB/*"
+      ],
+      "js": [
+        "edition.js",
+        "diag.js",
+        "sign-templates.js",
+        "calendar.js",
+        "odis.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://edms.chcg.gov.tw/DocEditorHome*"
+      ],
+      "js": [
+        "edition.js",
+        "diag.js",
+        "sign-templates.js",
+        "calendar.js",
+        "edms.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://edms.chcg.gov.tw/DocEditorHome*"
+      ],
+      "js": [
+        "edms-main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://cloudschool.chc.edu.tw/open-news/open-news-news/*"
+      ],
+      "js": [
+        "vendor/pdf.min.js",
+        "vendor/pdf.worker.min.js",
+        "edition.js",
+        "parser.js",
+        "post-common.js",
+        "news.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://cloudschool.chc.edu.tw/open-news/open-news-news/*"
+      ],
+      "js": [
+        "news-main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.chc.edu.tw/posts/create"
+      ],
+      "js": [
+        "vendor/pdf.min.js",
+        "vendor/pdf.worker.min.js",
+        "edition.js",
+        "parser.js",
+        "post-common.js",
+        "school.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.chc.edu.tw/posts/create"
+      ],
+      "js": [
+        "school-main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://newboe.chc.edu.tw/posts/*"
+      ],
+      "js": [
+        "edition.js",
+        "diag.js",
+        "sign-templates.js",
+        "calendar.js",
+        "parser.js",
+        "odis.js",
+        "boe-pdf.js",
+        "boe.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
