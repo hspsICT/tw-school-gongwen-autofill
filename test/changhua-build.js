@@ -727,6 +727,49 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     check('公告簽收：設定頁關掉的按鈕也會隱藏', off.d.documentElement.classList.contains('gw-hide-save') && !off.d.documentElement.classList.contains('gw-hide-post'));
   }
 
+  // ---------- 圖示：外掛畫面上的 emoji 全部換成 Tabler Icons ----------
+  {
+    const EMOJI = /[\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF\u{1F000}-\u{1FAFF}]/gu;
+    const src = fs.readFileSync(`${EXT}/icons.js`, 'utf8');
+    const icons = (w) => [...w.querySelectorAll('svg[data-icon]')].map((x) => x.dataset.icon);
+    const lost = [];
+    const attr = [];
+    for (const f of fs.readdirSync(EXT).filter((x) => /\.(js|html)$/.test(x) && x !== 'icons.js')) {
+      fs.readFileSync(`${EXT}/${f}`, 'utf8').split('\n').forEach((l, i) => {
+        if (/^\s*(\/\/|\*|\/\*)/.test(l) || (f === 'parser.js' && l.includes('■'))) return;
+        for (const e of l.match(EMOJI) || []) if (!src.includes(`    '${e}': [`)) lost.push(`${f}:${i + 1}${e}`);
+        for (const a of l.match(/(?:title|placeholder|aria-label)\s*=\s*[`'"][^`'"]*/g) || []) if (EMOJI.test(a)) attr.push(`${f}:${i + 1}`);
+        EMOJI.lastIndex = 0;
+      });
+    }
+    check('圖示：成品用到的每個 emoji 都有對應的 Tabler 圖示', !lost.length, lost.join());
+    check('圖示：提示文字和輸入框沒有 emoji（放不了圖示）', !attr.length, attr.join());
+    check('圖示：每一組會畫畫面的程式都載入 icons.js，設定頁也有', m.content_scripts.every((c) => c.world === 'MAIN' || c.js[c.js.indexOf('edition.js') + 1] === 'icons.js') && fs.readFileSync(`${EXT}/options.html`, 'utf8').includes('<script src="icons.js">'));
+    check('圖示：附上 Tabler Icons 的 MIT 授權全文', /MIT License/.test(src) && /Paweł Kuna/.test(src) && /WITHOUT WARRANTY/.test(src));
+
+    const p = list('USER_LIST_WORK.aspx', '主辦');
+    const d = p.w.document;
+    const host = d.createElement('p');
+    host.textContent = '📎 公文系統自己的字';
+    d.body.append(host);
+    await new Promise((r) => setTimeout(r, 50));
+    const own = [...d.querySelectorAll('[class*="gw-"]:not(style), [id^="gw-"]:not(style)')];
+    const left = own.filter((e) => EMOJI.test(e.textContent) | (EMOJI.lastIndex = 0));
+    check('圖示：公文清單的按鈕換成圖示，畫面上沒有 emoji', !left.length && icons(d.querySelector('.gw-btns')).join() === 'world-upload,download,mail,pencil', `${left.length} ${icons(d.querySelector('.gw-btns'))}`);
+    check('圖示：公文系統自己的字不動', host.textContent === '📎 公文系統自己的字' && !host.querySelector('svg'));
+    const t = d.querySelector('.gw-toggle');
+    const was = icons(t).join();
+    t.click();
+    await new Promise((r) => setTimeout(r, 20));
+    check('圖示：按「隱藏」後跟著換成「顯示按鈕」的圖示', was === 'eye-off' && icons(t).join() === 'eye' && t.textContent === '顯示按鈕', `${was}→${icons(t)} ${t.textContent}`);
+    const box = d.createElement('div');
+    box.className = 'gw-modal';
+    box.innerHTML = '<b>✉ 轉寄</b><div class="gw-email-preview">✓ 內文 📅</div><textarea>📅</textarea>';
+    d.body.append(box);
+    await new Promise((r) => setTimeout(r, 20));
+    check('圖示：信件預覽與輸入框的內容保留原字', box.querySelector('.gw-email-preview').textContent === '✓ 內文 📅' && box.querySelector('textarea').value === '📅' && icons(box).join() === 'mail');
+  }
+
   console.log(res.join('\n'));
   process.exit(res.every((x) => x.startsWith('通過')) ? 0 : 1);
 })();

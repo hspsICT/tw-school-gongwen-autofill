@@ -23,7 +23,7 @@ SRC = ROOT / 'extension'
 CH = ROOT / 'changhua'
 OUT = ROOT / 'dist' / 'changhua'
 FILES = ['background.js', 'diag.js', 'edms-main.js', 'edms.js', 'odis.js', 'parser.js', 'sign-templates.js']
-OWN = ['manifest.json', 'edition.js', 'gmail-attach.js', 'calendar.js', 'post-common.js', 'news.js', 'news-main.js', 'school.js', 'school-main.js', 'boe-pdf.js', 'boe.js', 'options.html', 'options.js']  # 彰化自己的檔案，整份取代
+OWN = ['manifest.json', 'edition.js', 'icons.js', 'gmail-attach.js', 'calendar.js', 'post-common.js', 'news.js', 'news-main.js', 'school.js', 'school-main.js', 'boe-pdf.js', 'boe.js', 'options.html', 'options.js']  # 彰化自己的檔案，整份取代
 DIRS = ['icons', 'vendor']
 ODIS = 'https://gdms.chcg.gov.tw/'
 EDMS = 'https://edms.chcg.gov.tw/'  # 公文製作視窗
@@ -59,6 +59,11 @@ PATCHES = {
     ],
     # 簽辦只填便簽、歸檔只開到「線上簽核傳送」：頁面世界這一層也擋掉自動傳送與代按「確定」
     'edms-main.js': [
+        # 這一段畫在檔號小視窗（iframe）裡，icons.js 進不去，直接不放圖示
+        ("txt.textContent = '📥 點好下方", "txt.textContent = '點好下方", 1),
+        ("txt.textContent = '⚠ 請先點選", "txt.textContent = '請先點選", 1),
+        ("txt.textContent = `⏳ 正在儲存", "txt.textContent = `正在儲存", 1),
+        ("ev.data.ok ? `✓ ${ev.data.msg}` : `⚠ ${ev.data.msg}`", "ev.data.ok ? ev.data.msg : `沒有存成功：${ev.data.msg}`", 1),
         ('edms.tycg.gov.tw/DocEditorHome', 'edms.chcg.gov.tw/DocEditorHome', 1),
         ('const job = ev.data.job || {};', 'const job = { ...ev.data.job, autoSend: false, sendOnly: false };', 1),
         # 會辦意見：這份便簽已經有檔號（或沒有檔號欄位）就不動檔號和決行層級；已經有內容就停手，不換掉
@@ -78,6 +83,7 @@ PATCHES = {
          '`已核對：${what}。還沒有送出：要歸檔請自己按紅框的「確定」（PIN 碼自己輸入），不要就按「離開」。`', 1),
     ],
     'edms.js': [
+        ("  const shadow = host.attachShadow({ mode: 'open' });\n", "  const shadow = host.attachShadow({ mode: 'open' });\n  if (globalThis.GW_ICONS) globalThis.GW_ICONS.watch(shadow, true);\n", 1),
         # 寫信網址長度同 odis.js
         ("      const body = draft.plainBody.length > 1500 ? draft.plainBody.slice(0, 1480) + '\\n…（完整內容請按「複製內文」貼上）' : draft.plainBody;\n      return {\n        gmail: `https://mail.google.com/mail/?view=cm&fs=1${to ? '&to=' + encodeURIComponent(to) : ''}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`,\n        mailto: `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`,\n      };\n",
          '      return globalThis.gwMailUrls(to, su, draft.plainBody, copied);\n', 1),
@@ -124,6 +130,9 @@ PATCHES = {
         ('a@school.tyc.edu.tw, b@school.tyc.edu.tw', 'a@chc.edu.tw, b@chc.edu.tw', 1),
     ],
     'odis.js': [
+        ('placeholder="🔍 篩選', 'placeholder="篩選', 1),  # 輸入框提示放不了 SVG
+        # 按鈕上的 emoji 會被 icons.js 換成圖示，不能再拿 textContent 比對，否則會一直重畫
+        ("if (btn.textContent !== nextText) btn.textContent = nextText;", "if (btn.dataset.text !== nextText) { btn.dataset.text = nextText; btn.textContent = nextText; }", 1),
         # 教育處公告簽收頁只借用按鈕與轉寄視窗，不執行公文清單的功能
         ("        const { meta, gov, items } = await getJob(setMsg);\n        const files = await downloadFiles(gov, items, setMsg);\n", "        const { meta, gov, items, files: ready } = await getJob(setMsg, action);\n        const files = ready || await downloadFiles(gov, items, setMsg);\n", 1),
         ("  if (document.body) init(); else document.addEventListener('DOMContentLoaded', init);\n", "  if (location.hostname === 'newboe.chc.edu.tw') { injectStyle(document); globalThis.GW_ODIS = { makeButtons }; }\n  else if (document.body) init(); else document.addEventListener('DOMContentLoaded', init);\n", 1),
@@ -186,7 +195,7 @@ PATCHES = {
         ("await chrome.storage.local.set({ ...(isReview ? {} : { signAutoSend: autoSend }), pendingSign:", 'await chrome.storage.local.set({ pendingSign:', 1),
         ('        <span class="gw-og-chip">✍ 簽辦（一鍵填便簽）</span>\n        <span class="gw-og-chip">🗄 歸檔（決行存查一鍵送出）</span>\n',
          '        <span class="gw-og-chip">✍ 簽辦（填便簽，不自動傳送）</span>\n        <span class="gw-og-chip">✉ 轉寄（Email 草稿、日曆、無障礙 HTML）</span>\n', 1),
-        ("hidden ? '📤 顯示送校網' : '🙈 隱藏'", "hidden ? '📥 顯示按鈕' : '🙈 隱藏'", 1),
+        ("hidden ? '📤 顯示送校網' : '🙈 隱藏'", "hidden ? '👁 顯示按鈕' : '🙈 隱藏'", 1),
         ('「送校網／存檔」', '「送校網／存檔／轉寄／簽辦／歸檔」', 2),
         ('近期亮點：決行「🗄 批次歸檔」支援一鍵展開最大筆數與續批提示（並修正憑證簽章中提前關窗）、存檔資料夾自選日期在前、窄螢幕「▤ 精簡模式」、純本機「✉ 轉寄 Email」。',
          '彰化版目前提供送校網（填好校網公告，不自動儲存）、存檔、簽辦與會辦意見（填便簽，不自動傳送）、歸檔（「確定」自己按）、轉寄、日曆、無障礙 HTML 與限辦提醒。', 1),

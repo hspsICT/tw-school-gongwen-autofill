@@ -24,6 +24,7 @@
       host.id = 'gw-news-panel';
       document.body.append(host);
       const root = host.attachShadow({ mode: 'open' });
+      if (globalThis.GW_ICONS) globalThis.GW_ICONS.watch(root, true);
       root.innerHTML = `<style>
         section { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; width: 360px; max-width: calc(100vw - 32px); max-height: 60vh; overflow: auto;
           background: #fff; color: #1c2a21; border: 2px solid #2f6f3e; border-radius: 10px; padding: 14px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.2);
