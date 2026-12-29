@@ -14,10 +14,10 @@ const URL_ = 'https://edms.chcg.gov.tw/DocEditorHome?x=1';
 
 // o：no 畫面上的文號、evn 傳送方式、user 對象、pin、after 按「確定」後的反應、shift 提示列把畫面推移多少、block 接不上、user2 使用者後來自己按的鈕
 async function runCase(store, o = {}) {
-  const { no = '1150009999', evn = '存查歸檔', user = '檔管人員', pin = 'x', after = 'ok', shift = 24, block = false, cover = false, press = [], menus = ['傳送歸檔'], limit = 9000, noFile = false, body = '', lateNo = 0, saveMs = 0, saveStatus = 200, saveMsg = '' } = o;
+  const { no = '1150009999', evn = '存查歸檔', user = '檔管人員', pin = 'x', after = 'ok', shift = 24, block = false, cover = false, press = [], menus = ['傳送歸檔'], limit = 9000, noFile = false, body = '', lateNo = 0, saveMs = 300, saveStatus = 200, saveMsg = '', saveBy = 'api', saveLate = 0, readonly = false, lv = '第二層決行' } = o;
   const w = new JSDOM(`<body><span>${no ? `文號${no}` : ''}</span><div class="RadMenu" id="menu"><ul><li><a>${menus[0]}</a></li></ul></div>
 <div class="contentFormat">檔號</div><div class="contentFormat">決行層級</div><ol id="檔號"><li data-bullet="保存年限：">${noFile ? '' : 5}</li></ol>
-<div><select id="decisionSelector"><option>第二層決行</option></select><span class="ui-selectmenu-button">第二層決行</span></div>
+<div><select id="decisionSelector"><option>${lv}</option></select><span class="ui-selectmenu-button">${lv}</span></div>
 <div id="paper"><div id="不分段有項次" prngroup="不分段有項次" contenteditable="true">${body || '&nbsp;'}</div></div></body>`, { runScripts: 'outside-only', pretendToBeVisual: true, url: URL_ }).window;
   const d = w.document;
   const log = { menu: [], ok: 0, okBy: [], missed: 0, attach: 0, detach: 0, closed: 0, ask: [] };
@@ -53,20 +53,26 @@ async function runCase(store, o = {}) {
     });
     fd.getElementById('RadButtonCancel').addEventListener('click', () => frame.remove());
   };
-  w.$find = (id) => (id === 'menu' ? { findItemByText: (t) => (menus.includes(t) && !(after === 'close' && log.ok) ? { get_visible: () => true, get_enabled: () => true, click: () => { log.menu.push(t); if (/^傳送/.test(t)) open(); if (t === '儲存' && saveMs) save(); if (t === '儲存' && saveMsg) { const p = d.createElement('p'); p.textContent = saveMsg; d.body.append(p); } } } : null) } : null);
+  w.$find = (id) => (id === 'menu' ? { findItemByText: (t) => (menus.includes(t) && !(after === 'close' && log.ok) ? { get_visible: () => true, get_enabled: () => true, click: () => { log.menu.push(t); if (/^傳送/.test(t)) open(); if (t === '儲存') save(); } } : null) } : null);
   const no5 = d.querySelector('#檔號 li');
   if (lateNo) setTimeout(() => { no5.textContent = '5'; }, lateNo);
   // 公文系統的背景存檔：saveMs 毫秒後才完成
   const jq = {};
-  if (saveMs) {
+  {
     const api = { on(n, fn) { jq[n.split('.')[0]] = fn; return api; }, off() { for (const k of Object.keys(jq)) delete jq[k]; return api; }, triggerHandler() {} };
     w.jQuery = Object.assign(() => api, { fn: api });
+    if (saveBy === 'api') {
+      w.jQuery.Deferred = (fn) => { const x = {}; x.p = new Promise((ok, no) => { x.resolve = ok; x.reject = no; }); fn(x); return x; };
+      w.jQuery.when = (x) => x.p;
+      w.docFileManage = { Edit_Mode: readonly ? 'ReadOnly' : 'Edit', saveDoc: (mode, x) => { log.menu.push('儲存'); save(x); } };
+    }
   }
-  const save = () => {
-    const req = { url: '/api/DocService/saveDoc' };
+  const save = (x) => setTimeout(() => {
+    const req = { url: saveBy === 'blind' ? '/api/other' : '/api/DocService/saveDoc' };
+    if (saveMsg) { const p = d.createElement('p'); p.textContent = saveMsg; d.body.append(p); }
     if (jq.ajaxSend) jq.ajaxSend({}, {}, req);
-    setTimeout(() => { log.menu.push('存完'); if (jq.ajaxComplete) jq.ajaxComplete({}, { status: saveStatus }, req); }, saveMs);
-  };
+    setTimeout(() => { log.menu.push('存完'); if (jq.ajaxComplete) jq.ajaxComplete({}, { status: saveStatus }, req); if (x) (saveStatus === 200 && !saveMsg ? x.resolve : x.reject)(); }, saveMs);
+  }, saveLate);
   const paper = d.getElementById('paper');
   const el0 = paper.firstElementChild;
   const wrapEl = (el) => el && { $: el, setHtml(h) { el.innerHTML = h; }, setText(t) { el.textContent = t; }, getText: () => el.textContent };
@@ -137,7 +143,18 @@ if (!isMainThread) {
   const S = { menus: ['傳送', '儲存'], evn: '陳核', user: '虛構主任', limit: 14000 };
   const OFF = (k) => ({ gwConfig: { [k]: false } });
   const D = { label: '不留意見，直接傳送', text: '', level: '', fileClass: '', autoSend: false, direct: true };
-  const [slow, bad, kept, late, d1, d2, d3, d4, d5, d6, offA, offS, crossA, crossS, a, old, pin, evn, who, cover, block, fail, noNo, leave, both, s, s0, ret, dec, empty, noCls, long] = await Promise.all([
+  const P = { user: '校長王小明' };
+  const [menuOk, menuBad, blind, tardy, locked, p2, p3, p2direct, p1, chief, slow, bad, kept, late, d1, d2, d3, d4, d5, d6, offA, offS, crossA, crossS, a, old, pin, evn, who, cover, block, fail, noNo, leave, both, s, s0, ret, dec, empty, noCls, long] = await Promise.all([
+    run(sign(), { ...S, saveBy: 'menu', saveMs: 5000, limit: 25000 }),
+    run(sign(), { ...S, saveBy: 'menu', saveMs: 3000, saveStatus: 500, limit: 25000 }),
+    run(sign(), { ...S, saveBy: 'blind', limit: 45000 }),
+    run(sign(), { ...S, saveLate: 5000, saveMs: 2000, limit: 25000 }),
+    run(sign(), { ...S, readonly: true }),
+    run(sign({ reviewKind: '' }), { ...S, ...P }),
+    run(sign({ reviewKind: '', level: '第三層決行' }), { ...S, ...P, lv: '第三層決行' }),
+    run(sign(D), { ...S, ...P }),
+    run(sign({ reviewKind: '', level: '第一層決行' }), { ...S, ...P, lv: '第一層決行' }),
+    run(sign({ reviewKind: '' }), { ...S, user: '教務主任王小明' }),
     run(sign(), { ...S, saveMs: 7000, limit: 25000 }),
     run(sign(), { ...S, saveMs: 5000, saveStatus: 500, limit: 25000 }),
     run(sign(), { ...S, saveMsg: '儲存失敗! 狀態碼：306 分類號未立案', limit: 20000 }),
@@ -185,11 +202,17 @@ if (!isMainThread) {
   check('一鍵歸檔：畫面上讀不到文號時不代按，請使用者確認', by(noNo) === '使用者' && noNo.log.attach === 0 && /沒有核對到文號/.test(noNo.log.ask[0]), j(noNo));
   check('一鍵歸檔：沒按「確定」就離開，回報沒有送出', leave.done.ok === false && leave.log.ok === 0 && /沒有送出/.test(leave.shown), j(leave));
   check('一鍵歸檔：按了「確定」又離開，不說沒有送出', both.done.ok === false && both.log.ok === 1 && /不確定有沒有送出/.test(both.shown), j(both));
-  check('自動傳送：勾選後先存檔，核對對象，代按一次「確定」並關視窗', s.text === '擬存參' && s.log.menu.join() === '儲存,傳送' && by(s) === '外掛' && s.done.confirmed && s.log.closed === 1 && s.store.lastSign.sent && /已填好便簽並送出/.test(s.shown), j(s));
+  check('自動傳送：勾選後先存檔，核對對象，代按一次「確定」並關視窗', s.text === '擬存參' && s.log.menu.join() === '儲存,存完,傳送' && by(s) === '外掛' && s.done.confirmed && s.log.closed === 1 && s.store.lastSign.sent && /已填好便簽並送出/.test(s.shown), j(s));
   check('自動傳送：沒有勾選就只填便簽', s0.text === '擬存參' && s0.done.ok && !s0.log.menu.length && s0.log.attach === 0 && s0.log.closed === 0, j(s0));
   check('自動傳送：退回、決行、沒有對象時都不代按', [ret, dec, empty].every((x) => x.done.ok === false && x.log.ok === 0 && x.log.attach === 0), j(ret) + j(dec) + j(empty));
   check('自動傳送：公文系統還在存檔時，等存完才按「傳送」', slow.log.menu.join() === '儲存,存完,傳送' && slow.done.confirmed, j(slow));
   check('自動傳送：存檔失敗就停手，不按「傳送」', bad.done.ok === false && !bad.log.menu.includes('傳送') && /存檔沒有成功/.test(bad.shown), j(bad));
+  check('自動傳送：系統不回報時改看存檔請求，存完才傳送，失敗就停手', menuOk.log.menu.join() === '儲存,存完,傳送' && menuOk.done.confirmed && menuBad.done.ok === false && !menuBad.log.menu.includes('傳送'), j(menuOk) + j(menuBad));
+  check('自動傳送：看不出有沒有存好就停手，不按「傳送」', blind.done.ok === false && !blind.log.menu.includes('傳送') && /看不出有沒有存好/.test(blind.shown), j(blind));
+  check('自動傳送：晚幾秒才開始存檔，也會等到存完', tardy.log.menu.join() === '儲存,存完,傳送' && tardy.done.confirmed, j(tardy));
+  check('自動傳送：唯讀的公文不存檔也不傳送', locked.done.ok === false && !locked.log.menu.length && /唯讀/.test(locked.shown), j(locked));
+  check('自動傳送：第二、三層決行，對象是校長時停下來，不按「確定」', [p2, p3, p2direct].every((x) => x.done.ok === false && x.log.ok === 0 && x.log.attach === 0 && /傳送對象是校長/.test(x.shown)), j(p2) + j(p3) + j(p2direct));
+  check('自動傳送：第一層給校長、第二層給主任，照常送出', [p1, chief].every((x) => x.done.confirmed && by(x) === '外掛'), j(p1) + j(chief));
   check('會辦：便簽上原本的檔號有問題時停手，不叫使用者改自己的設定', kept.done.ok === false && !kept.log.menu.includes('傳送') && /便簽上原本的檔號/.test(kept.shown) && !kept.done.fix && !/我的設定/.test(kept.shown), j(kept));
   check('會辦：原本的檔號晚一點才載入，也不會被換掉', late.done.ok && late.done.steps.includes('檔號未更動'), j(late));
   check('不留意見直接傳送：只按「傳送」，便簽和檔號都不動，代按一次「確定」並關視窗', d1.log.menu.join() === '傳送' && d1.text === '別人寫的意見' && by(d1) === '外掛' && d1.done.confirmed && d1.log.closed === 1 && d1.store.lastSign.sent && /^✓ 已不留意見送出/.test(d1.shown), j(d1) + d1.text);

@@ -124,10 +124,52 @@ PATCHES = {
         ("    const steps = [];\n    const reply = (ok, msg, fix, cancelled) => window.postMessage({ type: 'GW_SIGN_DONE'", "    const steps = [];\n    let keepFileNo = false;\n    const reply = (ok, msg, fix, cancelled) => window.postMessage({ type: 'GW_SIGN_DONE'", 1),
         ('      if (isUnfiled) {\n        const alt', "      if (job && job.fileNoKept && (isUnfiled || !(err.fatal || err.alertText))) {\n        throw new Error(where + '時公文系統說「' + text + '」：這是便簽上原本的檔號，外掛沒有更動，請先跟承辦人確認');\n      }\n      if (isUnfiled) {\n        const alt", 1),
         # 「傳送」原本就在畫面上：公文系統還在存檔就等它存完，存檔失敗就停手
-        ('  function saveDocNow() {\n', "  function watchSave() {\n    const st = { sent: 0, done: 0, failed: false, stop() {} };\n    const $j = window.jQuery;\n    if (!$j || !$j.fn || !$j.fn.on) return st;\n    const mine = (o) => /saveDoc/i.test(String((o && o.url) || ''));\n    const doc = $j(document).off('.gwSave');\n    doc.on('ajaxSend.gwSave', (e, x, o) => { if (mine(o)) st.sent += 1; });\n    doc.on('ajaxComplete.gwSave', (e, x, o) => {\n      if (!mine(o)) return;\n      st.done += 1;\n      st.failed = !(x && x.status >= 200 && x.status < 400);\n    });\n    st.stop = () => doc.off('.gwSave');\n    return st;\n  }\n  function saveDocNow() {\n", 1),
-        ('      await saveDocNow();\n', '      const saving = watchSave();\n      await saveDocNow();\n', 1),
-        ('      await sleep(1000);\n      const postErr =', '      const saved = await waitFor(() => saving.sent === saving.done, 30000);\n      saving.stop();\n      await sleep(1000);\n      const postErr =', 1),
-        ("      try {\n        return await sendNext('傳送', check, '傳送：');", "      if (!saved || saving.failed) throw new Error(`存檔${saved ? '沒有成功' : '太久沒有完成'}，所以沒有傳送，請自己按「儲存」確認後再傳送`);\n      try {\n        return await sendNext('傳送', check, '傳送：');", 1),
+        ('  function saveDocNow() {\n', '''  function watchSave() {
+    const st = { sent: 0, done: 0, failed: false, at: 0, stop() {} };
+    const $j = window.jQuery;
+    if (!$j || !$j.fn || !$j.fn.on) return st;
+    const mine = (o) => /saveDoc/i.test(String((o && o.url) || ''));
+    const doc = $j(document).off('.gwSave');
+    doc.on('ajaxSend.gwSave', (e, x, o) => { if (mine(o)) st.sent += 1; });
+    doc.on('ajaxComplete.gwSave', (e, x, o) => {
+      if (!mine(o)) return;
+      st.done += 1;
+      st.at = Date.now();
+      if (!(x && x.status >= 200 && x.status < 400)) st.failed = true;
+    });
+    st.stop = () => doc.off('.gwSave');
+    return st;
+  }
+  // 存檔，並回報結果：result() 是 ok、bad，或空白（還沒存完，或看不出來）。空白時不可以傳送
+  function startSave() {
+    const fm = window.docFileManage;
+    const $j = window.jQuery;
+    if (fm && fm.Edit_Mode === 'ReadOnly' && fm.Open_Mode !== 'ReSend') throw new Error('這份公文目前是唯讀，不能存檔，所以沒有傳送');
+    const seen = watchSave();
+    const canTell = !!(fm && typeof fm.saveDoc === 'function' && $j && typeof $j.Deferred === 'function');
+    let told = '';
+    if (canTell) {
+      try { $j.when($j.Deferred((x) => fm.saveDoc(1, x))).then(() => { told = 'ok'; }, () => { told = 'bad'; }); } catch (e) { told = 'bad'; }
+    } else clickTopMenu('儲存');
+    const result = () => {
+      if (told || !seen.sent || seen.sent !== seen.done) return told;
+      if (seen.failed) return 'bad';
+      return !canTell || Date.now() - seen.at > 3000 ? 'ok' : ''; // 存檔請求已經成功，系統卻沒有回報：多等 3 秒
+    };
+    return { result, stop: seen.stop };
+  }
+  function saveDocNow() {
+''', 1),
+        ('      await saveDocNow();\n', '      const saving = startSave();\n', 1),
+        ('      await sleep(1000);\n      const postErr =', '      const saved = await waitFor(() => saving.result(), 30000);\n      saving.stop();\n      await sleep(1000);\n      const postErr =', 1),
+        ("      try {\n        return await sendNext('傳送', check, '傳送：');", "      if (saved !== 'ok') throw new Error((saved ? '存檔沒有成功' : '看不出有沒有存好') + '，所以沒有傳送。請自己按「儲存」，確認後再按「傳送」');\n      try {\n        return await sendNext('傳送', check, '傳送：');", 1),
+        # 第二、三層決行由主任決定，系統預設的對象卻可能是校長：停下來讓使用者確認
+        ("    return !user ? '傳送對象是空的，請自己選好後傳送' : '';\n", '''    const lv = String(pageLevel || (job && !job.fileNoKept && job.level) || '').trim();
+    if (/^(陳核|核稿)/.test(evn) && /校長/.test(user) && /^第[二三]層決行$/.test(lv)) {
+      return `便簽是「${lv}」，但傳送對象是校長，還沒有送出。主任要自己決行，請把「傳送方式」改成「決行」再按「確定」；確實要給校長看，直接按「確定」`;
+    }
+    return !user ? '傳送對象是空的，請自己選好後傳送' : '';
+''', 1),
         # 便簽沒有檔號時只填不傳送，讓使用者先選檔號
         ("      if (job.autoSend) {\n        await sleep(800);", "      if (job.autoSend && !steps.includes('檔號未填')) {\n        await sleep(800);", 1),
         # 會辦意見：這份便簽已經有檔號（或沒有檔號欄位）就不動檔號和決行層級；已經有內容就停手，不換掉
@@ -346,6 +388,7 @@ PATCHES.setdefault('parser.js', []).extend([
     ('（非 XOOPS 學校也能複製去貼 Google Sites／公告板）', '', 1),
 ])
 PATCHES.setdefault('diag.js', []).extend([
+    ("    ['T08', /傳送方式/", "    ['T13', /但傳送對象是校長/, '便簽是第二層或第三層決行，傳送對象卻是校長，已停下'],\n    ['T12', /存檔沒有成功|看不出有沒有存好|目前是唯讀/, '存檔沒有成功或無法確認，沒有傳送'],\n    ['T08', /傳送方式/", 1),
     ("    ['D09', /NSS 校網，只貼首頁/, 'NSS 校網只給了首頁，還沒貼公告頁'],\n", '', 1),
     ("    ['P08', /填入 NSS 表單失敗/, '校網表單填入失敗'],\n", '', 1),
 ])

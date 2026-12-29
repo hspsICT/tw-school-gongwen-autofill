@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "公文自動填入小幫手（彰化縣公文系統）",
   "short_name": "公文小幫手彰化版",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "彰化縣學校公文系統的承辦小幫手：下載公文時自動整理檔名，並把常用的簽辦意見和校網公告先填好，決行公文可以一鍵歸檔。公文在您的電腦上解析，不接外部 AI。",
   "permissions": [
     "storage",

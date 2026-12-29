@@ -65,7 +65,9 @@ BROKEN = [
     ('星期五被當成項目', 'parser.js', '(/日$/.test(before) &&', '(false &&', 'changhua-parser.js', '內文換行：「(五)前」'),
     ('時間被切進連結', 'parser.js', '(?:[0-9]{0,2}(?:前|止|起))?', '', 'changhua-parser.js', '內文連結：時間'),
     ('退回也代按', 'edms-main.js', "    if (/^退回/.test(evn)) return '傳送方式是「退回」，為安全起見請自己確認後再按確定';\n    if (/^決行/", "    if (/^退回/.test(evn)) return '';\n    if (/^決行/", 'changhua-send.js', '不留意見直接傳送：退回不代按'),
-    ('存檔失敗照樣傳送', 'edms-main.js', 'if (!saved || saving.failed) throw', 'if (false) throw', 'changhua-send.js', '自動傳送：存檔失敗就停手'),
+    ('存檔失敗照樣傳送', 'edms-main.js', "if (saved !== 'ok') throw", 'if (!saved) throw', 'changhua-send.js', '自動傳送：存檔失敗就停手'),
+    ('看不出有沒有存好也照樣傳送', 'edms-main.js', "if (saved !== 'ok') throw", "if (saved === 'bad') throw", 'changhua-send.js', '自動傳送：看不出有沒有存好'),
+    ('第二層決行直接送給校長', 'edms-main.js', '/校長/.test(user) &&', 'false &&', 'changhua-send.js', '自動傳送：第二、三層決行'),
 ]
 
 
