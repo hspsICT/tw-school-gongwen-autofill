@@ -1,20 +1,20 @@
 // 彰化版：產生外掛後，用假資料重現彰化清單頁，確認只出現已開放的按鈕，且存檔讀的是正確的電子檔
-// 用法：node test/changhua-build.js（文號、機關、主旨都是虛構）
+// 用法：node test/changhua-build.js [外掛資料夾]（沒有指定就重新產生 dist/changhua；文號、機關、主旨都是虛構）
 const { JSDOM } = require(process.cwd() + '/node_modules/jsdom');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const res = [];
 const check = (name, ok, info = '') => res.push(`${ok ? '通過' : '失敗'}：${name}${ok ? '' : `（${info}）`}`);
 const PY = process.platform === 'win32' ? 'python' : 'python3';
-execFileSync(PY, ['tools/build_changhua.py'], { stdio: 'pipe' });
-const EXT = 'dist/changhua';
+if (!process.argv[2]) execFileSync(PY, ['tools/build_changhua.py'], { stdio: 'pipe' });
+const EXT = process.argv[2] || 'dist/changhua';
 const m = JSON.parse(fs.readFileSync(`${EXT}/manifest.json`, 'utf8'));
 check('只在彰化公文系統與兩種新增公告頁執行', [...new Set(m.content_scripts.flatMap((c) => c.matches))].join() === 'https://gdms.chcg.gov.tw/USER/*,https://gdms.chcg.gov.tw/LIB/*,https://edms.chcg.gov.tw/DocEditorHome*,https://cloudschool.chc.edu.tw/open-news/open-news-news/*,https://*.chc.edu.tw/posts/create,https://newboe.chc.edu.tw/posts/*');
-check('只要求預期的權限，Gmail 只有主機權限、沒有常駐程式', JSON.stringify([m.permissions, m.host_permissions]) === JSON.stringify([['storage', 'downloads', 'scripting'], ['https://gdms.chcg.gov.tw/*', 'https://mail.google.com/mail/*']]) && !JSON.stringify(m.content_scripts).includes('google'));
+check('只要求預期的權限，Gmail 只有主機權限、沒有常駐程式', JSON.stringify([m.permissions, m.host_permissions]) === JSON.stringify([['storage', 'downloads', 'scripting', 'debugger'], ['https://mail.google.com/mail/*']]) && !JSON.stringify(m.content_scripts).includes('google'));
 
 const EATT = '<select id="DL_EattList"><option value="P1">387000000X_1150009999_print.pdf</option><option value="P2">387000000X_1150009999_ATTACH1.pdf</option></select><input type="button" onclick="fEatt_Download(\'GOVX\')">';
 const CONFIG = { uiButtons: { post: true, sign: true, archive: true }, classes: [{ cls: '019', name: '虛構業務', caseNo: '01' }], templates: [{ label: '擬存參', text: '擬存參', level: '第二層決行' }] };
-function list(path, tab, noTabs, page) {
+function list(path, tab, noTabs, page, config = CONFIG, extra = {}) {
   const tabs = ['主辦', '受會', '決行', '會核', '未簽收'].map((n) => `<td class="UltraWebTab1_${n === tab ? 2 : 0}">${n}公文(1)</td>`).join('');
   const pop = "OpenPopMenuUser(event,'1','1150009999','','','','')";
   const html = `<table><tr>${noTabs ? '' : tabs}</tr></table><input type="submit" value="查  詢"><table>
@@ -28,7 +28,7 @@ function list(path, tab, noTabs, page) {
   const urls = [];
   const stored = {};
   w.chrome = {
-    storage: { local: { get: (k, cb) => { const r = { signAutoSend: true, gwConfig: CONFIG }; if (cb) cb(r); return Promise.resolve(r); }, set: (o) => { Object.assign(stored, o); return Promise.resolve(); }, remove: () => Promise.resolve() }, onChanged: { addListener() {} } },
+    storage: { local: { get: (k, cb) => { const r = { gwConfig: config, ...extra }; if (cb) cb(r); return Promise.resolve(r); }, set: (o) => { Object.assign(stored, o); return Promise.resolve(); }, remove: () => Promise.resolve() }, onChanged: { addListener() {} } },
     runtime: { id: 'x', getManifest: () => m, sendMessage: (msg, cb) => { sent.push(msg); if (cb) cb({ ok: true, saved: (msg.files || []).length }); } },
   };
   w.fetch = async (u) => {
@@ -39,7 +39,7 @@ function list(path, tab, noTabs, page) {
   return { w, sent, urls, stored };
 }
 
-// 公文製作視窗：檔號、決行層級、便簽編輯器的假頁面。job 故意要求自動傳送，確認彰化版不會照做
+// 公文製作視窗：檔號、決行層級、便簽編輯器的假頁面。傳送的部分在 changhua-send.js
 async function editor(job, { text = '', year = '' } = {}) {
   const dom = new JSDOM(`<body><div class="RadMenu" id="menu"></div><div id="side"><div class="contentFormat" id="b-file">檔號</div><div class="contentFormat" id="b-level">決行層級</div></div>
 <ol id="檔號"><li data-bullet="保存年限：">${year}</li></ol><div><select id="decisionSelector"><option>第二層決行</option></select><span class="ui-selectmenu-button">第二層決行</span></div>
@@ -204,7 +204,7 @@ const NOTICE = `<table><tr><th>[類別] 標題</th><td>[最速件] [99999] 檢�
 // 網站的「列印公告」頁：公文式版面，載入後會自己呼叫列印
 const PRINT = `<html><head><style>body { font-family: 'cwTeXKai', serif; }</style></head><body><h1>彰化縣政府教育處 行政公告</h1><small>承辦人：測試科 / 王小明 TEL 04-0000000</small><div>受文者： 彰化虛構國小</div><div>公告編號：99999</div>
 <div>主旨：</div><div>檢送「虛構研習」實施計畫1份，請查照。</div><div>說明：<br>一、活動日期：116年1月6日。<br><ol><li>網路報名</li><li>現場報名</li></ol>報名網頁<br>相關連結：https://forms.gle/abc</div><script>window.onload = () => window.print();</script></body></html>`;
-async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 0, ui, reply, compact = false } = {}) {
+async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 0, ui, reply, compact = false, saveOnPost } = {}) {
   const row = (id, sign) => `<tr><td data-th="編號">${id}</td><td>虛構</td><td class="td-title"><a class="venobox" href="/posts_show/${id}/5">主旨</a></td><td>科</td><td>日</td><td nowrap data-th="簽收">${sign}</td><td><a href="/posts/${id}/showSigned_print">列印</a></td></tr>`;
   const w = new JSDOM(`<body><table class="table rwd-table"><tr><th>編號</th></tr><tr><td><input type="checkbox">打勾者批次簽收</td></tr>${row(1, '<form id="f" action="/posts/5/signed" method="POST"><button id="sign">簽收</button></form>')}${row(2, '王小明')}</table></body>`, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://newboe.chc.edu.tw/posts/showSigned' }).window;
   const log = { sent: [], urls: [], signed: 0, drawn: [], pages: 0, lines: 0 };
@@ -243,7 +243,7 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   w.document.addEventListener('submit', (e) => { e.preventDefault(); log.signed += 1; });
   w.document.getElementById('sign').addEventListener('click', () => { log.signed += 1; });
   w.chrome = {
-    storage: { local: { get: (k, cb) => { const r = { gwConfig: { uiButtons: ui }, ...(compact ? { odisCompact: true } : {}) }; if (cb) cb(r); return Promise.resolve(r); }, set: () => Promise.resolve() }, onChanged: { addListener() {} } },
+    storage: { local: { get: (k, cb) => { const r = { gwConfig: { uiButtons: ui, ...(saveOnPost === undefined ? {} : { saveOnPost }) }, ...(compact ? { odisCompact: true } : {}) }; if (cb) cb(r); return Promise.resolve(r); }, set: () => Promise.resolve() }, onChanged: { addListener() {} } },
     runtime: { id: 'x', getManifest: () => m, sendMessage: (msg, cb) => { log.sent.push(msg); if (cb) Promise.resolve(reply ? reply(msg) : { ok: true, saved: (msg.files || []).length }).then(cb); } },
   };
   w.fetch = async (u, o) => {
@@ -281,25 +281,58 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   pencil.onclick = () => { opened += 1; };
   d.querySelector('.gw-btn.sign').click();
   const menu = d.querySelector('.gw-signmenu');
-  check('簽辦選單沒有「自動傳送」勾選', !!menu && !menu.querySelector('input[name=gw-auto]') && menu.textContent.includes('不會自動傳送'), menu && menu.textContent);
+  const auto = menu && menu.querySelector('input[name=gw-auto]');
+  check('簽辦選單有「填好後自動傳送」，預設打勾', !!auto && auto.checked && menu.textContent.includes('填好後自動傳送') && !menu.querySelector('[data-direct]'), menu && menu.textContent);
   menu.querySelector('.gw-sm-tpl[data-i="0"]').click();
   await wait(50);
   const job = p.stored.pendingSign;
-  check('選範本後打開公文製作，交接的工作一定不傳送', opened === 1 && !!job && job.docNo === '1150009999' && job.fileClass === '019' && job.autoSend === false, JSON.stringify(job));
+  check('選範本後打開公文製作，預設會傳送，決行不自動', opened === 1 && !!job && job.docNo === '1150009999' && job.fileClass === '019' && job.autoSend === true && job.allowDecisionSend === false, JSON.stringify(job));
+
+  // 選單裡取消勾選只管這一份；設定頁關掉「自動傳送」就沒有這個勾選框
+  const signWith = async (config, untick) => {
+    const q = list('USER_LIST_WORK.aspx', '主辦', false, undefined, config);
+    await wait(150);
+    const qd = q.w.document;
+    qd.querySelector('input[onclick*="EDMS_Open_File"]').onclick = () => {};
+    qd.querySelector('.gw-btn.sign').click();
+    const cb = qd.querySelector('input[name=gw-auto]');
+    if (cb && untick) cb.click();
+    qd.querySelector('.gw-sm-tpl[data-i="0"]').click();
+    await wait(50);
+    return { box: !!cb, send: q.stored.pendingSign.autoSend, keys: Object.keys(q.stored).join() };
+  };
+  const [once, off] = await Promise.all([signWith(CONFIG, true), signWith({ ...CONFIG, autoSend: false })]);
+  check('自動傳送：選單取消勾選就不傳送，也不會改掉下一份的預設', once.box && once.send === false && once.keys === 'pendingSign', JSON.stringify(once));
+  check('自動傳送：設定頁關掉後，選單沒有勾選框，也不傳送', !off.box && off.send === false, JSON.stringify(off));
+  // 「送下一關（存查歸檔）」確認窗：只有外掛剛送來的同一份才代按
+  const gate = async (no, text, ts = Date.now(), config = CONFIG) => {
+    const g = list('../LIB/GDMS_Message.aspx', '', true, `<form onsubmit="return false"><span>${text}</span><input type="image" id="imgConfirm" name="imgConfirm" src="../image/btn_confirm.gif"><input type="image" id="imgCancel" name="imgCancel" src="../image/btn_cancel.gif"></form>`, config, no ? { pendingArchive: { docNo: no, ts } } : {});
+    let n = 0;
+    const [ok, no2] = ['imgConfirm', 'imgCancel'].map((id) => g.w.document.getElementById(id)); // 2026-12-29 照彰化實際的確認窗
+    ok.onclick = () => { n += 1; return false; };
+    no2.onclick = () => { n += 100; return false; };
+    await wait(150);
+    return n + (ok.style.outline ? '框' : '');
+  };
+  const NEXT = '請設定公文(1150009999)複閱/傳閱後，將公文送下一關(存查歸檔)並清稿處理!!';
+  const gates = await Promise.all([gate('1150009999', NEXT), gate('1150008888', NEXT), gate('', NEXT), gate('1150009999', NEXT.replace('存查歸檔', '發文')), gate('1150009999', NEXT, Date.now() - 10 * 60000), gate('1150009999', NEXT, Date.now(), { ...CONFIG, oneClickArchive: false })]);
+  check('一鍵歸檔：送下一關的確認窗，只有同一份、存查歸檔、剛按的、開關打開才代按', gates.join() === '1,0,0,0,0,0框', gates.join());
 
   const fill = { text: '擬存參', label: '擬存參', level: '第二層決行', fileClass: '019', caseNo: '01' };
-  const [e, so] = await Promise.all([editor({ ...fill, autoSend: true }), editor({ ...fill, sendOnly: true })]);
+  const [e, so] = await Promise.all([editor(fill), editor({ ...fill, sendOnly: true })]);
   check('公文製作：檔號、案次號、內容都填好', e.done.ok && e.log.cls === '019' && e.log.caseNo === '01' && e.paper === '擬存參', JSON.stringify(e));
-  check('公文製作：就算要求自動傳送也不儲存、不傳送', e.log.menu.length === 0 && !e.done.steps.includes('傳送'), JSON.stringify(e.log));
+  check('公文製作：沒有要求自動傳送就不儲存、不傳送', e.log.menu.length === 0 && !e.done.steps.includes('傳送'), JSON.stringify(e.log));
   check('公文製作：「只傳送」的要求也不會傳送', so.log.menu.length === 0 && !so.done.steps.includes('傳送'), JSON.stringify(so.log));
-  const co = { text: '敬悉。', label: '敬悉', level: '第二層決行', fileClass: '019', caseNo: '01', review: true, autoSend: true };
-  const [r1, r2, r3] = await Promise.all([editor(co, { year: '5' }), editor(co), editor(co, { text: '別人寫的意見', year: '5' })]);
+  const co = { text: '敬悉。', label: '敬悉', level: '第二層決行', fileClass: '019', caseNo: '01', review: true };
+  const [r1, r2, r3, r4, s4] = await Promise.all([editor(co, { year: '5' }), editor(co), editor(co, { text: '別人寫的意見', year: '5' }), editor({ ...co, fileClass: '' }), editor({ ...fill, fileClass: '' })]);
+  check('會辦：沒設定常用檔號也能填意見，不動檔號並回報檔號未填', r4.done.ok && r4.log.cls === '' && r4.paper === '敬悉。' && r4.done.steps.includes('檔號未填') && !r4.done.steps.includes('檔號') && r4.log.menu.length === 0, JSON.stringify(r4));
+  check('簽辦：沒設定檔號仍然先請使用者填設定，便簽不動', !s4.done.ok && s4.done.fix && s4.done.fix.field === 'cls' && s4.paper !== '擬存參', JSON.stringify(s4));
   check('會辦：已有檔號就不動檔號與決行層級，只填意見', r1.done.ok && r1.log.cls === '' && r1.paper === '敬悉。' && r1.done.steps.includes('檔號未更動') && r1.log.menu.length === 0, JSON.stringify(r1));
   check('會辦：沒有檔號時照設定填', r2.done.ok && r2.log.cls === '019' && r2.paper === '敬悉。' && r2.log.menu.length === 0, JSON.stringify(r2));
   check('會辦：便簽已有內容就停手，不換掉', !r3.done.ok && r3.done.cancelled && r3.paper === '別人寫的意見' && r3.log.cls === '', JSON.stringify(r3));
 
   const [a1, a2, a3] = await Promise.all([archive('檔管人員', 'RadButtonOK'), archive('虛構人員', 'RadButtonOK'), archive('檔管人員', 'RadButtonCancel')]);
-  check('歸檔：核對後停在「確定」，承辦人按了才算完成', a1.done.ok && a1.log.okBeforeUser === 0 && a1.log.ok === 1 && a1.log.trusted === 0 && a1.log.ask.includes('還沒有送出'), JSON.stringify(a1));
+  check('歸檔：PIN 是空的就停在「確定」，承辦人按了才算完成', a1.done.ok && a1.log.okBeforeUser === 0 && a1.log.ok === 1 && a1.log.trusted === 0 && a1.log.ask.includes('還沒有送出'), JSON.stringify(a1));
   check('歸檔：對象不是檔管人員就停手', !a2.done.ok && /檔管人員/.test(a2.done.msg) && a2.log.ok === 0 && !a2.log.ask, JSON.stringify(a2));
   check('歸檔：按「離開」不會送出', !a3.done.ok && a3.log.ok === 0 && /沒有送出/.test(a3.done.msg), JSON.stringify(a3));
 
@@ -387,18 +420,26 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   await wait(150);
   const cd = c.w.document;
   check('決行清單有歸檔，沒有批次歸檔', !!cd.querySelector('.gw-btn.archive') && !cd.querySelector('.gw-btn.batch-archive'));
-  for (const [path, name] of [['USER_LIST_WORK_Support.aspx', '受會']]) {
-    const r = list(path, ''); // 真實頁面的分頁標籤在外層，這一頁裡沒有
+  const noClass = { ...CONFIG, classes: [] }; // 只改過會辦意見、沒填常用檔號的老師
+  for (const [path, name, config] of [['USER_LIST_WORK_Support.aspx', '受會'], ['USER_LIST_WORK_Support.aspx', '沒設定檔號的受會', noClass], ['USER_LIST_WORK_Support.aspx', '剛安裝還沒設定的受會', {}]]) {
+    const r = list(path, '', false, undefined, config); // 真實頁面的分頁標籤在外層，這一頁裡沒有
     await wait(150);
     const rd = r.w.document;
     rd.querySelector('input[onclick*="EDMS_Open_File"]').onclick = () => {};
     const btn = rd.querySelector('.gw-btn.sign.review');
     if (btn) btn.click();
+    const top = rd.querySelector('.gw-signmenu .gw-sm-tpl');
+    const safe = !!top && top.dataset.direct === '1' && rd.activeElement !== top;
+    if (top) top.click();
+    await wait(50);
+    const dj = r.stored.pendingSign || {};
+    check(`${name}清單的會辦選單最上面是「不留意見，直接傳送」，游標不會停在上面`, safe && dj.direct === true && dj.review === true && dj.text === '' && dj.docNo === '1150009999', JSON.stringify([safe, dj]));
+    if (btn) btn.click();
     const item = rd.querySelector('.gw-signmenu .gw-sm-tpl[data-i="0"]');
     if (item) item.click();
     await wait(50);
     const j = r.stored.pendingSign;
-    check(`${name}清單有會辦，交接的工作一定不傳送`, !!j && j.review === true && j.autoSend === false && j.text === '敬悉。' && !rd.querySelector('.gw-btn.archive'), JSON.stringify(j));
+    check(`${name}清單有會辦，自動傳送預設不勾`, !!j && j.review === true && j.autoSend === false && !j.direct && j.text === '敬悉。' && !rd.querySelector('.gw-btn.archive'), JSON.stringify(j));
   }
   for (const [path, want] of [['USER_LIST_WORK.aspx', 1], ['USER_LIST_WORK_Sign.aspx', 0]]) {
     const r = list(path, '', true);
@@ -561,6 +602,25 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     const saved = db.gwConfig || {};
     check('設定頁：預設發在雲端學務系統，不用填校網網址', saved.postSite === 'cloudschool' && d.getElementById('school-row').hidden, JSON.stringify(saved.postSite));
     check('設定頁：存好群組並說明存了幾組', JSON.stringify(saved.emailGroups) === '[{"name":"虛構導師群","to":"a@chc.edu.tw, b@chc.edu.tw"}]' && /轉寄群組 1 組/.test(msg(d)[0]), msg(d).join());
+    const so = d.getElementById('save-on-post');
+    const first = so.checked && saved.saveOnPost === true;
+    so.click();
+    await press(d, 'save');
+    const offCfg = db.gwConfig.saveOnPost;
+    const again = (await page()).getElementById('save-on-post').checked;
+    check('設定頁：「同時存一份到電腦」預設打開，關掉後記得住', first && offCfg === false && again === false, JSON.stringify([first, offCfg, again]));
+    const sw = ['auto-send', 'one-click-archive'];
+    const on = sw.map((id) => d.getElementById(id).checked).join() + [saved.autoSend, saved.oneClickArchive].join();
+    const kept = [];
+    for (const id of sw) { // 一次關一個，確認沒有接錯
+      d.getElementById(id).click();
+      await press(d, 'save');
+      const d4 = await page();
+      kept.push([db.gwConfig.autoSend, db.gwConfig.oneClickArchive, ...sw.map((x) => d4.getElementById(x).checked)].join());
+      d.getElementById(id).click();
+      await press(d, 'save');
+    }
+    check('設定頁：「自動傳送」「一鍵歸檔」預設打開，各自關掉後記得住', on === 'true,truetrue,true' && kept.join('|') === 'false,true,false,true|true,false,true,false', JSON.stringify([on, kept]));
     const d3 = await page();
     const site = d3.getElementById('post-site');
     site.value = 'school';
@@ -630,6 +690,57 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
       const hidden = [...f2.querySelectorAll('input, select, textarea')].filter((x) => !x.getAttribute('aria-label') && !x.closest('label') && !f2.querySelector(`label[for="${x.id}"]`));
       check('設定頁：每個欄位和圖示按鈕都有名稱', !hidden.length && [...f2.querySelectorAll('button.del')].every((x) => x.getAttribute('aria-label')), hidden.map((x) => x.id).join());
       check('設定頁：左邊選單都對得到區塊', [...f2.querySelectorAll('nav a')].every((a) => f2.querySelector(a.getAttribute('href'))));
+    }
+    {
+      const x = await page();
+      const w = x.defaultView;
+      const out = {};
+      w.URL.createObjectURL = (b) => { out.blob = b; return 'blob:x'; };
+      w.URL.revokeObjectURL = () => {};
+      w.HTMLAnchorElement.prototype.click = function () { out.name = this.download; };
+      const load = async (text) => { // jsdom 的檔案沒有 text()
+        Object.defineProperty(x.getElementById('import-file'), 'files', { configurable: true, value: [{ size: text.length, text: async () => text }] });
+        Object.defineProperty(x.getElementById('import-file'), 'value', { configurable: true, writable: true, value: '' });
+        x.getElementById('import-file').dispatchEvent(new w.Event('change', { bubbles: true }));
+        await wait(30);
+      };
+      const read = (b) => new Promise((ok) => { const r = new w.FileReader(); r.onload = () => ok(r.result); r.readAsText(b); });
+      const before = JSON.parse(JSON.stringify(db.gwConfig));
+      type(x.getElementById('post-prefix'), '轉知-');
+      await press(x, 'export');
+      const held = !out.blob && msg(x)[1] === 'err';
+      type(x.getElementById('post-prefix'), '');
+      await press(x, 'save');
+      await press(x, 'export');
+      const text = await read(out.blob);
+      check('設定頁：匯出設定，有修改沒存時先提醒', held && /^公文小幫手設定_\d{8}\.json$/.test(out.name) && /虛構導師群/.test(text) && /1499/.test(text) && !/gwPost|archive[A-Z]|docNo/.test(text), text.slice(0, 200));
+      const empty = db.gwConfig;
+      const same = JSON.stringify(db.gwConfig);
+      for (const bad of ['不是 JSON', '{"kind":"別的檔案","settings":{"postPrefix":"壞"}}', 'null']) {
+        await load(bad);
+        check('設定頁：不是設定檔時不改設定 ' + bad.slice(0, 8), msg(x)[1] === 'err' && x.getElementById('post-prefix').value === '' && JSON.stringify(db.gwConfig) === same, msg(x).join());
+      }
+      // 換一台電腦：空的設定頁匯入後按儲存，要和原本一樣
+      db = {};
+      const y = await page();
+      const yw = y.defaultView;
+      const loadY = async (t) => {
+        Object.defineProperty(y.getElementById('import-file'), 'files', { configurable: true, value: [{ size: t.length, text: async () => t }] });
+        Object.defineProperty(y.getElementById('import-file'), 'value', { configurable: true, writable: true, value: '' });
+        y.getElementById('import-file').dispatchEvent(new yw.Event('change', { bubbles: true }));
+        await wait(30);
+      };
+      await loadY(text);
+      const wait4save = !db.gwConfig && msg(y)[1] === 'warn';
+      await press(y, 'save');
+      const norm = (c) => JSON.stringify(Object.keys(JSON.parse(text).settings).sort().map((k) => [k, k === 'reviewTemplates' ? c[k].co : c[k]]));
+      check('設定頁：匯入後按儲存才生效，內容和匯出時相同', wait4save && !!db.gwConfig && norm(db.gwConfig) === norm(empty), `${JSON.stringify(db.gwConfig)}\n${JSON.stringify(empty)}`);
+      const evil = JSON.stringify({ kind: 'gongwen-changhua-settings', settings: { postPrefix: 5, evil: 1, uiButtons: { post: 'x', batch: true }, classes: [null, { cls: '12', name: '<img src=x onerror=alert(1)>', caseNo: '01' }], templates: '壞', signAutoSend: true } });
+      await loadY(evil);
+      await press(y, 'save');
+      const c = db.gwConfig;
+      check('設定頁：匯入時不收不認得或格式不對的欄位', c.evil === undefined && c.signAutoSend === undefined && c.uiButtons.batch === undefined && c.uiButtons.post === true && c.postPrefix === '' && c.classes.length === 1 && !y.querySelector('#classes img'), JSON.stringify(c));
+      db = { ...db, gwConfig: before, gwPostKinds: { 'https://example.chc.edu.tw': ['一般公告', '教務處'], 'https://cloudschool.chc.edu.tw': ['不分類', '活動訊息'] } };
     }
     const d2 = await page();
     check('設定頁：重新打開時預設類別還在', d2.getElementById('school-kind').value === '教務處' && d2.getElementById('post-kind').value === '活動訊息' && d2.getElementById('post-inside').value === '內部');
@@ -712,12 +823,12 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   check('背景程式：附件存完才打開資料夾', sv.ok && sv.saved === 2 && sv.shown && dl.got.length === 2 && JSON.stringify(dl.shown) === '[[2,2]]', JSON.stringify([sv, dl]));
   bg.eval(fs.readFileSync(`${EXT}/edition.js`, 'utf8'));
   const go = { set: {}, tabs: [] };
-  bg.chrome.storage.local = { get: async () => ({ saveCopy: false }), set: async (o) => Object.assign(go.set, o) };
+  bg.chrome.storage.local = { get: async () => ({ gwConfig: { saveOnPost: false } }), set: async (o) => Object.assign(go.set, o) };
   bg.chrome.tabs = { create: async (o) => go.tabs.push(o.url) };
   bg.eval(fs.readFileSync(`${EXT}/background.js`, 'utf8') + '\n;dbDo = async () => {};globalThis.__hand = handleHandoff;');
   const hd = await bg.__hand({ action: 'post', meta: {}, files: [{ name: 'a.pdf', b64: 'JVBERg==' }] });
   check('背景程式：送校網只打開雲端學務系統的訊息管理', hd.ok && !!go.set.pendingHandoff && go.tabs.join() === 'https://cloudschool.chc.edu.tw/open-news/open-news-news/index#gongwen-handoff', JSON.stringify([hd, go]));
-  const to = async (schoolUrl) => { go.tabs = []; bg.chrome.storage.local.get = async () => ({ saveCopy: false, gwConfig: { postSite: 'school', schoolUrl } }); try { await bg.__hand({ action: 'post', meta: {}, files: [{ name: 'a.pdf', b64: 'JVBERg==' }] }); } catch (e) { return e.message; } return go.tabs.join(); };
+  const to = async (schoolUrl) => { go.tabs = []; bg.chrome.storage.local.get = async () => ({ gwConfig: { saveOnPost: false, postSite: 'school', schoolUrl } }); try { await bg.__hand({ action: 'post', meta: {}, files: [{ name: 'a.pdf', b64: 'JVBERg==' }] }); } catch (e) { return e.message; } return go.tabs.join(); };
   check('背景程式：校網自帶公告打開該校的新增公告，沒填網址就不開', await to('https://example.chc.edu.tw/posts') === 'https://example.chc.edu.tw/posts/create#gongwen-handoff' && /我的設定/.test(await to('')) && go.tabs.length === 0, await to(''));
   check('校網網址只收彰化的學校網站', ['example.chc.edu.tw', 'http://example.chc.edu.tw/posts/1', ' https://EXAMPLE.chc.edu.tw/ '].every((u) => bg.gwSchoolOrigin(u) === 'https://example.chc.edu.tw') && ['', undefined, 'https://example.com', 'https://example.chc.edu.tw.example.com', 'https://cloudschool.chc.edu.tw', 'https://example.com/example.chc.edu.tw'].every((u) => bg.gwSchoolOrigin(u) === ''));
   check('導覽條只出現在外層清單', !!cmd.getElementById('gw-odis-guide') && !cf.w.document.getElementById('gw-odis-guide'));
@@ -835,6 +946,37 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     const bad2 = await boe('save', { big: 41 * 1048576 });
     const bad3 = await boe('save', { notice: '<p>請登入</p>' });
     const bad4 = await boe('save', { print: '<p>請登入</p>' });
+    const po = await boe('post', { print: '<p>請登入</p>' });
+    const poH = po.log.sent.find((y) => y.type === 'GW_HANDOFF');
+    check('公告簽收：列印公告頁讀不到時，送校網照樣帶標題、內容和附件過去，並說明少存了什麼', !!poH && poH.files.map((f) => f.name).join() === '實施計畫.pdf,來文.pdf,海報.png' && !!poH.meta.html && /已帶到公告頁.*沒有存公告內容的 PDF/.test(po.msg) && !/沒有存公告內容/.test(p1.msg), JSON.stringify([po.msg, p1.msg]));
+    {
+      const opened = [];
+      b.chrome.tabs.create = async (o) => opened.push(o.url);
+      // 設定頁關掉「同時存一份到電腦」：附件照樣交給公告頁，電腦上不留檔案
+      const both = [];
+      for (const saveOnPost of [false, true, undefined]) {
+        const x = await boe('post', { saveOnPost });
+        const hh = x.log.sent.find((y) => y.type === 'GW_HANDOFF');
+        got.length = 0;
+        b.chrome.storage.local.get = async () => ({ gwConfig: saveOnPost === undefined ? {} : { saveOnPost } });
+        const r = await b.__hand2({ action: 'post', meta: hh.meta, files: hh.files });
+        const pub = await b.__hand2({ action: 'save', meta: hh.meta, files: hh.files.slice(0, 1) });
+        both.push({ names: hh.files.map((f) => f.name), print: x.log.urls.some((u) => u.includes('posts_print')), saved: r.saved, ok: r.ok, files: got.length, one: pub.saved, msg: x.msg, take: hh });
+      }
+      b.chrome.storage.local.get = async () => ({});
+      const [no, yes, unset] = both;
+      const page = await school({ handoff: { ok: true, meta: no.take.meta, files: no.take.files } });
+      check('送校網：關掉「同時存一份」就不下載、不讀列印公告頁，附件照樣帶到公告頁', no.ok && no.saved === 0 && !no.print && no.names.join() === '實施計畫.pdf,來文.pdf,海報.png' && page.names.some((n) => /實施計畫/.test(n)) && !/沒有存/.test(no.msg), JSON.stringify([no, page.names]));
+      check('送校網：預設和打開時都會存一份；關掉也不影響「存檔」按鈕', [yes, unset].every((x) => x.saved === 4 && x.print && x.files === 5) && no.files === 1 && no.one === 1, JSON.stringify([yes, unset].map((x) => [x.saved, x.print, x.files])));
+      opened.length = 0;
+      got.length = 0;
+      const none = await b.__hand2({ action: 'post', meta: h.meta, files: [] }).catch((e) => ({ error: e.message }));
+      const wrong = await Promise.all([b.__hand2({ action: 'save', meta: h.meta, files: [] }), b.__hand2({ action: 'post', meta: {}, files: [] })].map((x) => x.then(() => '沒有擋', (e) => e.message)));
+      const empty = { ok: true, meta: h.meta, files: [] };
+      const [es, en, ex] = await Promise.all([school({ handoff: empty }), news({ handoff: empty }), school({ handoff: { ok: true, files: [], expired: true } })]);
+      check('公告簽收：沒有附件、列印公告頁又讀不到時，兩種校網都照樣填好', none.ok && none.saved === 0 && !got.length && opened.length === 1 && [es, en].every((x) => x.log.content.includes('網路報名') && x.log.clicks.length === 0 && !/30 分鐘|沒有完成/.test(x.text)), JSON.stringify([none, opened, es.text, en.text]));
+      check('公告簽收：存檔或一般公文沒有檔案時仍然擋下，過期的公文也不填', wrong.every((x) => x === '沒有收到檔案') && /30 分鐘/.test(ex.text) && ex.log.content === '', JSON.stringify([wrong, ex.text]));
+    }
     check('公告簽收：登入逾時、附件太大、讀不到內容都說明原因，不送出', /重新登入/.test(bad1.msg) && /40 MB/.test(bad2.msg) && /登入/.test(bad3.msg) && /列印公告頁.*登入/.test(bad4.msg) && [bad1, bad2, bad3, bad4].every((x) => !x.log.sent.some((y) => y.type === 'GW_HANDOFF')), [bad1.msg, bad2.msg, bad3.msg, bad4.msg].join('|'));
     const shown = (x) => ['post', 'save', 'email'].filter((k) => x.w.getComputedStyle(x.cells[0].querySelector('.gw-btn.' + k)).display !== 'none').join();
     const cp = await boe(null, { compact: true });
@@ -885,6 +1027,33 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     d.body.append(box);
     await new Promise((r) => setTimeout(r, 20));
     check('圖示：信件預覽與輸入框的內容保留原字', box.querySelector('.gw-email-preview').textContent === '✓ 內文 📅' && box.querySelector('textarea').value === '📅' && icons(box).join() === 'mail');
+  }
+
+  {
+    const P = require(require('path').resolve(EXT, 'parser.js'));
+    const items = ['虛構縣政府　函', '受文者：虛構國民小學', '發文字號：虛構字第1150009999號', '主旨：虛構研習，請踴躍參加。', '說明：', '一、請洽承辦人。'].map((str, i) => ({ str, x: 60, y: 780 - i * 24, w: str.length * 12, h: 12 }));
+    const links = ['https://example.com/a', 'mailto:test@example.com', 'tel:0400000000'].map((url, i) => ({ url, rect: [60, 500 - i * 30, 200, 512 - i * 30] }));
+    const g = P.parseGongwen({ numPages: 1, pages: [{ items, links, width: 595, height: 842 }] });
+    const html = P.buildHtml(g, { links: g.links });
+    check('送校網：相關連結只放網頁，不放信箱和電話', html.includes('https://example.com/a') && !/mailto:|tel:/.test(html), html);
+    const F = ['387000000X_1150009999_ATTACH1.odt', '387000000X_1150009999_ATTACH2.odt'];
+    const named = (t, u) => F.map((f, i) => P.renameAttachment(f, { subject: '本縣虛構補助案，請查照。', agency: '虛構縣政府', paragraphs: {}, attachmentMap: P.parseAttachmentMap(t) }, { total: 2, order: i + 1, usedNames: u })).join();
+    const two = [`虛構概算表（共2個電子檔） (${F.join('、')})`, `附件：虛構概算表(共 2 份)（${F.join('、 ')}）`, `虛構概算表 (${F.join('、')})`].map((t) => named(t));
+    check('附件檔名：一個名稱對多個檔案時，依序加 _1、_2', two.every((x) => x === '虛構概算表_1.odt,虛構概算表_2.odt'), JSON.stringify(two));
+    const each = named(`虛構計畫（草案） (${F[0]})、虛構表 (${F[1]})`);
+    check('附件檔名：各自有名稱的照舊', each.endsWith('虛構表.odt') && !/_[12]\.odt/.test(each) && named(`虛構計畫 (${F[0]})、虛構表 (${F[1]})`) === '虛構計畫.odt,虛構表.odt', each);
+    const t0 = Date.now();
+    for (const tail of ['', ')', ' 沒有結尾', '）、']) P.parseAttachmentMap('虛構表 (' + 'a.pdf、'.repeat(26) + tail);
+    check('附件檔名：附件很多、括號不完整時也不會卡住', Date.now() - t0 < 1000, `${Date.now() - t0}ms`);
+    const none = [named(''), named('', new Set()), named(`（共2個電子檔） (${F.join('、')})`)];
+    check('附件檔名：讀不出名稱時寫「附件1」「附件2」，不亂猜', none.every((x) => /^[^,]+_附件1\.odt,[^,]+_附件2\.odt$/.test(x)), JSON.stringify(none));
+    const c = { classes: [{ cls: '019', name: '虛構', caseNo: '01' }], templates: [{ label: '擬存參', text: '擬存參', level: '第二層決行' }] };
+    const w = new JSDOM('', { runScripts: 'outside-only' }).window;
+    for (const f of ['edition.js', 'sign-templates.js']) w.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
+    w.GW_APPLY_CONFIG(c);
+    const before = w.GW_FILE_CLASSES.length === 1 && w.GW_CONFIGURED === true;
+    w.GW_APPLY_CONFIG({ ...c, classes: [] });
+    check('設定頁刪光檔號後，開著的頁面不再用舊檔號', before && w.GW_FILE_CLASSES.length === 0 && w.GW_CONFIGURED === false, JSON.stringify([before, w.GW_FILE_CLASSES, w.GW_CONFIGURED]));
   }
 
   console.log(res.join('\n'));

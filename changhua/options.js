@@ -174,6 +174,9 @@
     listKinds(cfg.postKind || '', cfg.schoolKind || '');
     showSchool();
     $('post-prefix').value = typeof cfg.postPrefix === 'string' ? cfg.postPrefix : globalThis.GW_EDITION.defaults.postPrefix;
+    $('save-on-post').checked = cfg.saveOnPost !== false;
+    $('auto-send').checked = cfg.autoSend !== false;
+    $('one-click-archive').checked = cfg.oneClickArchive !== false;
     for (const k of ['post', 'save', 'sign', 'archive', 'email']) {
       const v = cfg.uiButtons && cfg.uiButtons[k];
       $('btn-show-' + k).checked = typeof v === 'boolean' ? v : ui[k] !== false;
@@ -242,6 +245,9 @@
       includeDocNoInMain: $('include-docno-main').checked,
       appendFileType: $('append-file-type').checked,
       postPrefix: $('post-prefix').value.trim(),
+      saveOnPost: $('save-on-post').checked,
+      autoSend: $('auto-send').checked,
+      oneClickArchive: $('one-click-archive').checked,
       uiButtons: { ...cfg.uiButtons, post: $('btn-show-post').checked, save: $('btn-show-save').checked, sign: $('btn-show-sign').checked, archive: $('btn-show-archive').checked, email: $('btn-show-email').checked },
       emailGroups: globalThis.GW_NORM_EMAIL_GROUPS(rows),
       classes,
@@ -260,12 +266,56 @@
     }
   }
 
+  // 匯出、匯入：只收這一頁看得到的設定，格式不對的欄位不收；匯入後先顯示在畫面上，按「儲存」才生效
+  const KIND = 'gongwen-changhua-settings';
+  const FIELDS = { postSite: 'string', schoolUrl: 'string', postKind: 'string', postInside: 'string', schoolKind: 'string', saveFolderFormat: 'string', includeDocNoInMain: 'boolean', appendFileType: 'boolean', postPrefix: 'string', saveOnPost: 'boolean', autoSend: 'boolean', oneClickArchive: 'boolean' };
+  const LISTS = { emailGroups: ['name', 'to'], classes: ['cls', 'name', 'caseNo'], templates: ['label', 'text', 'level'] };
+  const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  function pick(raw) {
+    const from = obj(raw);
+    const out = {};
+    const rows = (list, keys) => list.slice(0, 200).map((r) => Object.fromEntries(keys.map((k) => [k, typeof obj(r)[k] === 'string' ? r[k].slice(0, 2000) : ''])));
+    for (const [k, type] of Object.entries(FIELDS)) if (typeof from[k] === type) out[k] = type === 'string' ? from[k].slice(0, 200) : from[k];
+    for (const [k, keys] of Object.entries(LISTS)) if (Array.isArray(from[k])) out[k] = rows(from[k], keys);
+    if (Array.isArray(obj(from.reviewTemplates).co)) out.reviewTemplates = { on: from.reviewTemplates.on === true, co: rows(from.reviewTemplates.co, LISTS.templates) };
+    const ui = Object.entries(obj(from.uiButtons)).filter(([k, v]) => ['post', 'save', 'sign', 'archive', 'email'].includes(k) && typeof v === 'boolean');
+    if (ui.length) out.uiButtons = Object.fromEntries(ui);
+    return out;
+  }
+  function exportSettings() {
+    if (dirty) return say('有修改還沒有儲存，請先按「儲存」再匯出', 'err');
+    const t = new Date();
+    const day = [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, '0')).join('');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: KIND, version: chrome.runtime.getManifest().version, settings: pick(cfg) }, null, 2)], { type: 'application/json' }));
+    a.download = `公文小幫手設定_${day}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    say(`✓ 已匯出到「下載」：${a.download}`);
+  }
+  async function importSettings(file) {
+    if (!file) return;
+    let got = {};
+    try { if (file.size < 1024 * 1024) got = obj(JSON.parse(await file.text())); } catch (e) { /* 不是設定檔，下面說明 */ }
+    const next = got.kind === KIND ? pick(got.settings) : {};
+    if (!Object.keys(next).length) return say('這不是「匯出設定」存下來的檔案，設定沒有改變', 'err');
+    const old = cfg.uiButtons;
+    cfg = { ...cfg, ...next };
+    if (next.uiButtons) cfg.uiButtons = { ...old, ...next.uiButtons };
+    render();
+    touch();
+    say('已讀入設定檔，看過沒問題再按「儲存」', 'warn');
+  }
+
   $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
   $('add-group').addEventListener('click', () => addGroup());
   $('add-class').addEventListener('click', () => addClass());
   $('add-template').addEventListener('click', () => addTemplate());
   $('add-review').addEventListener('click', () => addReview());
   $('save').addEventListener('click', save);
+  $('export').addEventListener('click', exportSettings);
+  $('import').addEventListener('click', () => $('import-file').click());
+  $('import-file').addEventListener('change', async (e) => { const f = e.target.files[0]; await importSettings(f); e.target.value = ''; });
   $('post-site').addEventListener('change', showSchool);
   $('school-url').addEventListener('change', () => listKinds());
   $('post-kind-grab').addEventListener('click', () => grab(globalThis.GW_EDITION.newsUrl, CLOUD));
@@ -278,7 +328,7 @@
   $('cloud-pick').addEventListener('click', () => chrome.tabs.create({ url: CLOUD + '/list-school' }));
   chrome.storage.local.get('gwPostSchool').then((r) => showCloudSchool(r && r.gwPostSchool));
   chrome.storage.local.get('gwPostKinds').then((r) => { kinds = (r && r.gwPostKinds) || {}; listKinds(); });
-  document.querySelector('main').addEventListener('input', touch);
+  document.querySelector('main').addEventListener('input', (e) => { if (e.target.type !== 'file') touch(); });
   window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); }); // 還沒存就關頁面時提醒
   for (const id of ['save-folder-format', 'include-docno-main', 'append-file-type']) $(id).addEventListener('change', sample);
   $('folder-pick').addEventListener('click', pickFolder);

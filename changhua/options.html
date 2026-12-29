@@ -100,7 +100,7 @@
     <img src="icons/icon128.png" alt="">
     <div>
       <h1>公文小幫手彰化版<span id="ver"></span></h1>
-      <p class="note">裝好就能存檔和轉寄。要簽辦，先填常用檔號；要送校網，先選公告發在哪裡。</p>
+      <p class="note">裝好就能存檔和轉寄。要簽辦，先填常用檔號（會辦可以不填）；要送校網，先選公告發在哪裡。</p>
     </div>
     <button type="button" id="open-odis">🌐 開啟公文系統</button>
   </header>
@@ -108,9 +108,10 @@
   <nav aria-label="設定項目">
     <a href="#s-save">📥 存檔</a>
     <a href="#s-post">📤 送校網</a>
-    <a href="#s-sign">✍ 簽辦、會辦</a>
+    <a href="#s-sign">✍ 簽辦、歸檔</a>
     <a href="#s-mail">👥 轉寄群組</a>
     <a href="#s-btn">▤ 清單上的按鈕</a>
+    <a href="#s-backup">💾 備份設定</a>
   </nav>
 
   <main>
@@ -196,11 +197,18 @@
       <input type="text" id="post-prefix" maxlength="20" placeholder="不加">
       <p class="note">想在標題前加字可以填，例如「轉知-」。</p>
     </div>
+    <div class="toggles">
+      <label class="toggle"><span class="t"><b>同時存一份到電腦</b><small>關掉後不會下載，附件一樣會帶到公告頁</small></span><input type="checkbox" id="save-on-post"></label>
+    </div>
   </section>
 
   <section class="card" id="s-sign">
-    <h2>簽辦、會辦</h2>
-    <p class="note">選範本後，會把檔號、決行層級和內容填進便簽。儲存和傳送由您自己按。</p>
+    <h2>簽辦、會辦、歸檔</h2>
+    <p class="note">選範本後，會把檔號、決行層級和內容填進便簽。</p>
+    <div class="toggles">
+      <label class="toggle"><span class="t"><b>自動傳送</b><small>簽辦填好後接著儲存並傳送。關掉後只填便簽</small></span><input type="checkbox" id="auto-send"></label>
+      <label class="toggle"><span class="t"><b>一鍵歸檔</b><small>按「歸檔」直接送到檔管人員。關掉後由您自己按「確定」</small></span><input type="checkbox" id="one-click-archive"></label>
+    </div>
     <h3>常用檔號</h3>
     <div class="cols cls" aria-hidden="true"><span>分類號</span><span>名稱</span><span>案次號</span></div>
     <div id="classes" class="rows" data-empty="還沒有檔號，簽辦前至少要填一組。"></div>
@@ -231,12 +239,24 @@
     <h2>清單上的按鈕</h2>
     <p class="note">用不到的可以關掉，公文清單就不會顯示。</p>
     <div class="toggles">
-      <label class="toggle"><span class="t">📤 <b>送校網</b><small>同時存檔一份</small></span><input type="checkbox" id="btn-show-post"></label>
+      <label class="toggle"><span class="t">📤 <b>送校網</b></span><input type="checkbox" id="btn-show-post"></label>
       <label class="toggle"><span class="t">📥 <b>存檔</b></span><input type="checkbox" id="btn-show-save"></label>
       <label class="toggle"><span class="t">✉ <b>轉寄</b></span><input type="checkbox" id="btn-show-email"></label>
       <label class="toggle"><span class="t">✍ <b>簽辦、會辦</b></span><input type="checkbox" id="btn-show-sign"></label>
-      <label class="toggle"><span class="t">🗄 <b>歸檔</b><small>只在決行、結案方式「存查」的公文出現。會打開「傳送歸檔」並核對對象，「確定」和 PIN 碼由您自己處理</small></span><input type="checkbox" id="btn-show-archive"></label>
+      <label class="toggle"><span class="t">🗄 <b>歸檔</b><small>只在決行、結案方式「存查」的公文出現</small></span><input type="checkbox" id="btn-show-archive"></label>
     </div>
+  </section>
+
+  <section class="card" id="s-backup">
+    <h2>備份設定</h2>
+    <p class="note">換電腦或重裝時用。檔案裡有轉寄群組的信箱，沒有公文內容。自選的存檔資料夾要重新選一次。</p>
+    <div class="f folder">
+      <button type="button" id="export">📥 匯出設定</button>
+      <button type="button" id="import">📁 匯入設定</button>
+      <input type="file" id="import-file" accept=".json,application/json" aria-label="選擇設定檔" hidden>
+    </div>
+    <h3>資料使用</h3>
+    <p>公文和設定只存在這台電腦，不會傳給開發者。只有按「送校網」「開啟 Gmail 寫信」「加入日曆」時，才會把公文內容帶到那個網站。</p>
   </section>
 
   <p class="note credit">改作自 <a href="https://github.com/cagoooo/tw-school-gongwen-autofill" target="_blank" rel="noopener noreferrer">公文自動填入小幫手</a>（阿凱老師，桃園市龍潭區石門國民小學，MIT 授權）與 <a href="https://github.com/jung915st/tw-school-gongwen-autofill/tree/taichung" target="_blank" rel="noopener noreferrer">臺中版</a>（jung915st）。圖示來自 <a href="https://tabler.io/icons" target="_blank" rel="noopener noreferrer">Tabler Icons</a>。</p>

@@ -120,8 +120,8 @@
   }
   globalThis.gwBoeParse = parse;
 
-  async function get(url, what) {
-    const r = await fetch(url, { credentials: 'same-origin' });
+  async function get(url, what, signal) {
+    const r = await fetch(url, { credentials: 'same-origin', signal }).catch((e) => { throw e.name === 'TimeoutError' ? new Error(`${what}太久沒有回應，請稍後再試`) : e; });
     if (!r.ok) throw new Error(`${what}讀取失敗（${r.status}），請重新整理或登入後再試`);
     return r;
   }
@@ -132,6 +132,13 @@
       f.onerror = () => no(f.error);
       f.readAsDataURL(blob);
     });
+  }
+  async function noticePdf(href, meta) {
+    const id = new URL(href).pathname.split('/')[2];
+    const print = await (await get(new URL('/posts_print/' + id, href).href, '列印公告頁', AbortSignal.timeout(20000))).text();
+    if (!print.includes(meta.docNo)) throw new Error('列印公告頁讀取失敗，請重新整理或登入後再試');
+    const pdf = await globalThis.gwNoticePdf(print, { title: meta.subject, links: meta.g.links });
+    return { name: P.sanitizeFileName(P.buildTitle(meta.g) || meta.docNo) + '（公告內容）.pdf', type: 'application/pdf', size: pdf.size, b64: await toB64(pdf), body: true };
   }
   async function getJob(href, setMsg, action) {
     const page = new DOMParser().parseFromString(await (await get(href, '公告')).text(), 'text/html');
@@ -149,15 +156,18 @@
       files.push({ name: u.name, type, size: blob.size, b64: await toB64(blob), main: u.main });
     }
     // 公告沒有本文檔，存檔時把網站的「列印公告」頁轉成 PDF；送校網和轉寄不會帶這個檔案
-    if (action !== 'email') {
+    let note = '';
+    const { gwConfig } = action === 'post' ? await chrome.storage.local.get('gwConfig') : {};
+    if (action === 'save' || (action === 'post' && !(gwConfig && gwConfig.saveOnPost === false))) {
       setMsg('整理公告內容…');
-      const id = new URL(href).pathname.split('/')[2];
-      const print = await (await get(new URL('/posts_print/' + id, href).href, '列印公告頁')).text();
-      if (!print.includes(meta.docNo)) throw new Error('列印公告頁讀取失敗，請重新整理或登入後再試');
-      const pdf = await globalThis.gwNoticePdf(print, { title: meta.subject, links: meta.g.links });
-      files.push({ name: P.sanitizeFileName(P.buildTitle(meta.g) || meta.docNo) + '（公告內容）.pdf', type: 'application/pdf', size: pdf.size, b64: await toB64(pdf), body: true });
+      try {
+        files.push(await noticePdf(href, meta));
+      } catch (e) {
+        if (action === 'save') throw e;
+        note = '；「列印公告」頁讀不到，沒有存公告內容的 PDF'; // 送校網用不到這份 PDF，照樣往下做
+      }
     }
-    return { meta, files };
+    return { meta, files, note };
   }
 
   function decorate() {

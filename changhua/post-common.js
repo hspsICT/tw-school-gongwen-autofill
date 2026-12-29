@@ -141,8 +141,9 @@
     show(['正在讀取公文…']);
     const res = await chrome.runtime.sendMessage({ type: 'GW_TAKE' });
     if (!res || !res.ok) throw new Error((res && res.error) || '擴充功能沒有回應');
-    if (!res.files || !res.files.length) { show(['公文已經超過 30 分鐘，請回公文系統再按一次「📤 送校網」。'], { error: true }); return null; }
-    if (res.meta && res.meta.g) return prepareNotice(res.files, res.meta, cfg || {});
+    const notice = !!(res.meta && res.meta.g); // 教育處公告可以沒有附件
+    if (!notice && !(res.files && res.files.length)) { show(['公文已經超過 30 分鐘，請回公文系統再按一次「📤 送校網」。'], { error: true }); return null; }
+    if (notice) return prepareNotice(res.files || [], res.meta, cfg || {});
     return prepare(res.files.map(toFile), res.meta || {}, cfg || {});
   }
   // 依網站的規定分成能放和不能放的檔案
