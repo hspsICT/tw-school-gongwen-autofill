@@ -52,14 +52,18 @@ UPSTREAM_TESTS = [
     'node test/setup-fix.js extension', 'node test/review-templates.js extension', 'node test/diag-copy.js extension',
     'node test/seo-geo.js', 'python test/county-pack.py', 'python test/chat-notify.py', 'python tools/county_pack.py check',
 ]
-OWN_TESTS = ['changhua-build.js', 'changhua-send.js', 'changhua-edms-jobs.js']
+OWN_TESTS = ['changhua-build.js', 'changhua-parser.js', 'changhua-send.js', 'changhua-edms-jobs.js']
 
 # 故意弄壞：(說明, 檔案, 原文, 換成, 測試, 應該失敗的那一項開頭)。測試抓不到就表示測試本身失效
 BROKEN = [
-    ('信箱變成公告連結', 'parser.js', "if (/^https?:\\/\\//i.test(String(lk.url || '').trim())) res.links.push(", 'res.links.push(', 'changhua-build.js', '送校網：相關連結只放網頁'),
+    ('信箱變成公告連結', 'parser.js', "if (/^https?:\\/\\//i.test(String(lk.url || '').trim())) res.links.push(", 'res.links.push(', 'changhua-parser.js', '送校網：相關連結只放網頁'),
     ('歸檔不核對文號', 'odis.js', "!text.includes('(' + job.docNo + ')') || ", '', 'changhua-build.js', '一鍵歸檔：送下一關的確認窗'),
     ('歸檔開關關不掉', 'odis.js', 'if (ok && globalThis.GW_ONE_CLICK_ARCHIVE) ok.click();', 'if (ok) ok.click();', 'changhua-build.js', '一鍵歸檔：送下一關的確認窗'),
-    ('讀不出附件名稱就亂猜', 'parser.js', "const label = `附件${hitIdx || ''}`;", 'const label = inferAttachmentLabel(ext, opts.usedNames, topic);', 'changhua-build.js', '附件檔名：讀不出名稱時寫'),
+    ('讀不出附件名稱就亂猜', 'parser.js', "const label = `附件${hitIdx || ''}`;", 'const label = inferAttachmentLabel(ext, opts.usedNames, topic);', 'changhua-parser.js', '附件檔名：讀不出名稱時寫'),
+    ('換行的研習代碼被刪掉', 'parser.js', 'if (!wrapped && /^\\d+$/.test(t))', 'if (/^\\d+$/.test(t))', 'changhua-parser.js', '內文換行：單獨一行的研習代碼'),
+    ('騎縫章數字混進內文', 'parser.js', "(it.x > pg.width * 0.9 && /^\\d{1,3}$/.test(it.str.trim())) ||", '', 'changhua-parser.js', '內文：騎縫章的數字'),
+    ('星期五被當成項目', 'parser.js', '(/日$/.test(before) &&', '(false &&', 'changhua-parser.js', '內文換行：「(五)前」'),
+    ('時間被切進連結', 'parser.js', '(?:[0-9]{0,2}(?:前|止|起))?', '', 'changhua-parser.js', '內文連結：時間'),
     ('退回也代按', 'edms-main.js', "    if (/^退回/.test(evn)) return '傳送方式是「退回」，為安全起見請自己確認後再按確定';\n    if (/^決行/", "    if (/^退回/.test(evn)) return '';\n    if (/^決行/", 'changhua-send.js', '不留意見直接傳送：退回不代按'),
     ('存檔失敗照樣傳送', 'edms-main.js', 'if (!saved || saving.failed) throw', 'if (false) throw', 'changhua-send.js', '自動傳送：存檔失敗就停手'),
 ]

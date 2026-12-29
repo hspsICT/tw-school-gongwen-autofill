@@ -44,6 +44,30 @@ PATCHES = {
         ('const label = inferAttachmentLabel(ext, opts.usedNames, topic);', "const label = `附件${hitIdx || ''}`;", 1),
         # 只收網頁連結：公文裡的信箱、電話連結不可以變成校網公告的「相關連結」
         ('for (const lk of pg.links) res.links.push(', "for (const lk of pg.links) if (/^https?:\\/\\//i.test(String(lk.url || '').trim())) res.links.push(", 1),
+        # 紙張右邊騎縫章的數字，不可以併進同一行的內文（「112年」變成「112 3年」）
+        ('.filter((it) => !(it.x < pg.width * 0.09 ||', '.filter((it) => !(it.x < pg.width * 0.09 || (it.x > pg.width * 0.9 && /^\\d{1,3}$/.test(it.str.trim())) ||', 1),
+        # 換行後的「(五)前」是星期五、「第」後面的「一、二項」是條文、「字」後面的「第…號」是文號，都接回上一行，不當成新的項目
+        ('      const lvl = markerLevel(l.text);\n', '''      const before = prev ? prev.text.trim() : '';
+      const cont = !!prev && !l.first && (/第$/.test(before) || (/字$/.test(before) && /^第\\s*[0-9０-９]/.test(l.text)) ||
+        (/日$/.test(before) && prev.right > Math.max(maxRight - l.h * 4, l.pageW * 0.78) && /^[(（][一二三四五六日][)）](?:[前止至起、，。；及與和上下中晚]|$)/.test(l.text)) ||
+        /^[（(](?:https?:|www\\.)/.test(l.text));
+      const lvl = cont ? 0 : markerLevel(l.text);
+''', 1),
+        ('if (urlCont) {', 'if (urlCont || cont) {', 1),
+        # 「17:00前請至google表單https://…」：時間和「前請至」留在連結外面
+        ('noun[1].match(/^(?:請)?(?:至', 'noun[1].match(/^(?:[0-9]{0,2}(?:前|止|起))?(?:請)?(?:至', 1),
+        # 內文換行後，單獨一行的研習代碼、開頭是日期的行，不可以當成頁碼或收文章刪掉：在左半邊、字級和前面的內文相同就保留
+        ('    return lines.filter((l) => !isJunkLine(l));\n', '''    const recent = [];
+    return lines.filter((l) => {
+      const inBody = l.x > l.pageW * 0.09 && l.x < l.pageW * 0.45 && l.y > 60 && l.y < l.pageH - 60;
+      if (isJunkLine(l, inBody && recent.some((h) => Math.abs(h - l.h) <= 1))) return false;
+      if (inBody && recent.push(l.h) > 5) recent.shift();
+      return true;
+    });
+''', 1),
+        ('function isJunkLine(l) {', 'function isJunkLine(l, wrapped) {', 1),
+        ('if (/^\\d+$/.test(t)) return true; // 頁碼', 'if (!wrapped && /^\\d+$/.test(t)) return true; // 頁碼', 1),
+        ('if (/^\\d{2,3}\\/\\d{1,2}\\/\\d{1,2}/.test(t)) return true; // 收文章時間', 'if (!wrapped && /^\\d{2,3}\\/\\d{1,2}\\/\\d{1,2}/.test(t)) return true; // 收文章時間', 1),
     ],
     'sign-templates.js': [
         # 檔號或範本刪光後，開著的頁面也不能繼續用舊的

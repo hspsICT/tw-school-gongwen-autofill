@@ -1030,23 +1030,6 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   }
 
   {
-    const P = require(require('path').resolve(EXT, 'parser.js'));
-    const items = ['虛構縣政府　函', '受文者：虛構國民小學', '發文字號：虛構字第1150009999號', '主旨：虛構研習，請踴躍參加。', '說明：', '一、請洽承辦人。'].map((str, i) => ({ str, x: 60, y: 780 - i * 24, w: str.length * 12, h: 12 }));
-    const links = ['https://example.com/a', 'mailto:test@example.com', 'tel:0400000000'].map((url, i) => ({ url, rect: [60, 500 - i * 30, 200, 512 - i * 30] }));
-    const g = P.parseGongwen({ numPages: 1, pages: [{ items, links, width: 595, height: 842 }] });
-    const html = P.buildHtml(g, { links: g.links });
-    check('送校網：相關連結只放網頁，不放信箱和電話', html.includes('https://example.com/a') && !/mailto:|tel:/.test(html), html);
-    const F = ['387000000X_1150009999_ATTACH1.odt', '387000000X_1150009999_ATTACH2.odt'];
-    const named = (t, u) => F.map((f, i) => P.renameAttachment(f, { subject: '本縣虛構補助案，請查照。', agency: '虛構縣政府', paragraphs: {}, attachmentMap: P.parseAttachmentMap(t) }, { total: 2, order: i + 1, usedNames: u })).join();
-    const two = [`虛構概算表（共2個電子檔） (${F.join('、')})`, `附件：虛構概算表(共 2 份)（${F.join('、 ')}）`, `虛構概算表 (${F.join('、')})`].map((t) => named(t));
-    check('附件檔名：一個名稱對多個檔案時，依序加 _1、_2', two.every((x) => x === '虛構概算表_1.odt,虛構概算表_2.odt'), JSON.stringify(two));
-    const each = named(`虛構計畫（草案） (${F[0]})、虛構表 (${F[1]})`);
-    check('附件檔名：各自有名稱的照舊', each.endsWith('虛構表.odt') && !/_[12]\.odt/.test(each) && named(`虛構計畫 (${F[0]})、虛構表 (${F[1]})`) === '虛構計畫.odt,虛構表.odt', each);
-    const t0 = Date.now();
-    for (const tail of ['', ')', ' 沒有結尾', '）、']) P.parseAttachmentMap('虛構表 (' + 'a.pdf、'.repeat(26) + tail);
-    check('附件檔名：附件很多、括號不完整時也不會卡住', Date.now() - t0 < 1000, `${Date.now() - t0}ms`);
-    const none = [named(''), named('', new Set()), named(`（共2個電子檔） (${F.join('、')})`)];
-    check('附件檔名：讀不出名稱時寫「附件1」「附件2」，不亂猜', none.every((x) => /^[^,]+_附件1\.odt,[^,]+_附件2\.odt$/.test(x)), JSON.stringify(none));
     const c = { classes: [{ cls: '019', name: '虛構', caseNo: '01' }], templates: [{ label: '擬存參', text: '擬存參', level: '第二層決行' }] };
     const w = new JSDOM('', { runScripts: 'outside-only' }).window;
     for (const f of ['edition.js', 'sign-templates.js']) w.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
