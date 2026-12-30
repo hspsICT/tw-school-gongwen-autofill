@@ -68,6 +68,8 @@ BROKEN = [
     ('存檔失敗照樣傳送', 'edms-main.js', "if (saved !== 'ok') throw", 'if (!saved) throw', 'changhua-send.js', '自動傳送：存檔失敗就停手'),
     ('看不出有沒有存好也照樣傳送', 'edms-main.js', "if (saved !== 'ok') throw", "if (saved === 'bad') throw", 'changhua-send.js', '自動傳送：看不出有沒有存好'),
     ('第二層決行直接送給校長', 'edms-main.js', '/校長/.test(user) &&', 'false &&', 'changhua-send.js', '自動傳送：第二、三層決行'),
+    ('標題剩下半句', 'parser.js', 'for (let i = 0; i < 2; i++) s = s.replace(', 'for (let i = 0; i < 0; i++) s = s.replace(', 'changhua-parser.js', '標題：截掉「請踴躍登記」後'),
+    ('搜尋結果頁沒有按鈕', 'boe.js', "return cell && ", 'return false && ', 'changhua-build.js', '公告簽收：搜尋和科室分類'),
 ]
 
 

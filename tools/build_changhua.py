@@ -37,6 +37,18 @@ GMAIL = 'https://mail.google.com/'  # 只給 gmail-attach.js 對自己開的草�
 PATCHES = {
     # 兩個開關（設定頁）：沒有設過＝開；設定讀不到時當成關，不會誤送
     'parser.js': [
+        # 標題截掉「，請踴躍登記…」後，前面的「，貴校如有需求」只剩半句，也一起去掉
+        ("    s = s.replace(/[，,；;]\\s*(?:詳如|詳見|詳|請|敬請|惠請|煩請|務請|歡迎|惠予|並請|如說明|檢附|希|諒請|即請|敬邀|鼓勵|俾|以利|期|特此).*$/, '');\n", '''    s = s.replace(/\\s{2,}/g, ' ');
+    s = s.replace(/[，,；;]\\s*(?:詳如|詳見|詳|請|復請|敬請|惠請|煩請|務請|歡迎|惠予|並請|如說明|檢附|希|諒請|即請|敬邀|鼓勵|俾|以利|期|特此).*$/, '');
+    for (let i = 0; i < 2; i++) s = s.replace(/[，,；;]\\s?(?:(?:貴校|各校|貴園|貴單位|學校|教師)?(?:(?:如|倘|若)(?:有|需|欲)?\\s?(?:相關)?(?:需求|需要|意願|興趣|意參加|參加)|有(?:意願|興趣|意參加))[^，,；;「」]{0,8}|並?依說明(?:事項|段)?辦理)$/, '');
+''', 1),
+        # 「本府訂於…」「請各校…」的開頭也是內容；「為…」後面還有句子時留著才通順
+        ("      s = s.replace(/^(?:檢送|檢陳|檢附|轉知|轉發|轉送|函轉|函送|有關|關於|為|茲|謹|敬邀|惠請|請|本府|本局|本部|本署|本處)\\s*/, '');\n", '''      s = s.replace(/^(?:檢送|檢陳|檢附|轉知|轉發|轉送|函轉|函送|有關|關於|茲|謹)\\s*/, '');
+      if (!/[，,；;]/.test(s)) s = s.replace(/^為\\s*/, '');
+''', 1),
+        # 標題變長後，本文檔名結尾的「（公文）」不可以被截掉
+        ("    let base = (buildTitle(g) || '公文') + '（公文）';\n", "    let base = buildTitle(g) || '公文';\n", 1),
+        ("applyFormatTag(sanitizeFileName(base) + '.pdf', !!opts.appendFileType)", "applyFormatTag(sanitizeFileName(base).slice(0, 86) + '（公文）.pdf', !!opts.appendFileType)", 1),
         # 彰化縣府的寫法：「概算表（共2個電子檔） (檔1、檔2)」，一個名稱對多個檔案，依序加 _1、_2
         ('  function parseAttachmentMap(text) {\n    const out = [];\n', "  function parseAttachmentMap(raw) {\n    const text = String(raw || '').replace(/[(（]\\s*共\\s*[0-9０-９一二三四五六七八九十]+\\s*[個份件][^()（）]{0,6}[)）](?=\\s*[(（])/g, '').replace(/(\\.[A-Za-z0-9]{2,5})\\s*([、，,；;])\\s+/g, '$1$2');\n    const out = [];\n", 1),
         ('      out.push({ name, file: m[2].trim() });\n', '      const files = m[2].split(/[、，,；;]/).map((x) => x.trim());\n      if (files.length > 1 && files.every((x) => /\\.[A-Za-z0-9]{2,5}$/.test(x))) files.forEach((file, i) => out.push({ name: name && `${name}_${i + 1}`, file }));\n      else out.push({ name, file: m[2].trim() });\n', 1),

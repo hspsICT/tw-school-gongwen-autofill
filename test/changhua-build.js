@@ -204,9 +204,9 @@ const NOTICE = `<table><tr><th>[類別] 標題</th><td>[最速件] [99999] 檢�
 // 網站的「列印公告」頁：公文式版面，載入後會自己呼叫列印
 const PRINT = `<html><head><style>body { font-family: 'cwTeXKai', serif; }</style></head><body><h1>彰化縣政府教育處 行政公告</h1><small>承辦人：測試科 / 王小明 TEL 04-0000000</small><div>受文者： 彰化虛構國小</div><div>公告編號：99999</div>
 <div>主旨：</div><div>檢送「虛構研習」實施計畫1份，請查照。</div><div>說明：<br>一、活動日期：116年1月6日。<br><ol><li>網路報名</li><li>現場報名</li></ol>報名網頁<br>相關連結：https://forms.gle/abc</div><script>window.onload = () => window.print();</script></body></html>`;
-async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 0, ui, reply, compact = false, saveOnPost } = {}) {
+async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 0, ui, reply, compact = false, saveOnPost, table, url = 'https://newboe.chc.edu.tw/posts/showSigned' } = {}) {
   const row = (id, sign) => `<tr><td data-th="編號">${id}</td><td>虛構</td><td class="td-title"><a class="venobox" href="/posts_show/${id}/5">主旨</a></td><td>科</td><td>日</td><td nowrap data-th="簽收">${sign}</td><td><a href="/posts/${id}/showSigned_print">列印</a></td></tr>`;
-  const w = new JSDOM(`<body><table class="table rwd-table"><tr><th>編號</th></tr><tr><td><input type="checkbox">打勾者批次簽收</td></tr>${row(1, '<form id="f" action="/posts/5/signed" method="POST"><button id="sign">簽收</button></form>')}${row(2, '王小明')}</table></body>`, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://newboe.chc.edu.tw/posts/showSigned' }).window;
+  const w = new JSDOM(table || `<body><table class="table rwd-table"><tr><th>編號</th></tr><tr><td><input type="checkbox">打勾者批次簽收</td></tr>${row(1, '<form id="f" action="/posts/5/signed" method="POST"><button id="sign">簽收</button></form>')}${row(2, '王小明')}</table></body>`, { runScripts: 'outside-only', pretendToBeVisual: true, url }).window;
   const log = { sent: [], urls: [], signed: 0, drawn: [], pages: 0, lines: 0 };
   // jsdom 不會排版也沒有畫布：每行 40 字、行高 24，記下畫了哪些字、畫在哪裡
   w.document.addEventListener('load', (e) => {
@@ -241,7 +241,7 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   w.CompressionStream = CompressionStream;
   w.Response = Response;
   w.document.addEventListener('submit', (e) => { e.preventDefault(); log.signed += 1; });
-  w.document.getElementById('sign').addEventListener('click', () => { log.signed += 1; });
+  for (const b of w.document.querySelectorAll('#sign')) b.addEventListener('click', () => { log.signed += 1; });
   w.chrome = {
     storage: { local: { get: (k, cb) => { const r = { gwConfig: { uiButtons: ui, ...(saveOnPost === undefined ? {} : { saveOnPost }) }, ...(compact ? { odisCompact: true } : {}) }; if (cb) cb(r); return Promise.resolve(r); }, set: () => Promise.resolve() }, onChanged: { addListener() {} } },
     runtime: { id: 'x', getManifest: () => m, sendMessage: (msg, cb) => { log.sent.push(msg); if (cb) Promise.resolve(reply ? reply(msg) : { ok: true, saved: (msg.files || []).length }).then(cb); } },
@@ -256,9 +256,9 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   const files = m.content_scripts.find((c) => c.js.includes('boe.js')).js;
   for (const f of files) w.eval(fs.readFileSync(`${EXT}/${f}`, 'utf8'));
   await wait(30);
-  const cells = [...w.document.querySelectorAll('td[data-th="編號"]')];
-  if (press) { cells[0].querySelector('.gw-btn.' + press).click(); await wait(300); }
-  return { w, d: w.document, log, cells, msg: cells[0].querySelector('.gw-msg').textContent };
+  const cells = table ? [...w.document.querySelectorAll('.no')] : [...w.document.querySelectorAll('td[data-th="編號"]')];
+  if (press) { const b = cells[0].querySelector('.gw-btn.' + press); if (b) b.click(); await wait(300); }
+  return { w, d: w.document, log, cells, msg: (cells[0].querySelector('.gw-msg') || {}).textContent };
 }
 
 (async () => {
@@ -850,6 +850,17 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
     check('公告簽收：每一則的編號下方都有三個按鈕，已簽收的也有，簽收欄不變', labels.join('|') === Array(2).fill('送校網,存檔,轉寄').join('|') && !p0.d.querySelector('td[data-th="簽收"] .gw-boe, .gw-btn.more') && p0.cells[0].lastElementChild.className === 'gw-boe' && p0.d.querySelectorAll('.gw-boe').length === 2, labels.join('|'));
     check('公告簽收：沒有出現公文清單的工具列，也還沒讀取任何公告', !p0.d.querySelector('.gw-toggle, .gw-stat-pill, .gw-batch-bar') && p0.log.urls.length === 0 && p0.log.sent.every((x) => x.type !== 'GW_HANDOFF'), JSON.stringify(p0.log));
 
+    // 搜尋、科室分類的結果頁：格子沒有 data-th，上面還有一個放搜尋框的表格
+    const found = (head = '編號') => `<body><table><tr><td>編號/主旨：<input name="want"></td></tr></table><table class="table rwd-table table-hover"><tr>${[head, '對象', '主旨', '發佈人', '發佈日期', '簽收'].map((x) => `<th nowrap>\n ${x} \n</th>`).join('')}</tr>${[99999, 99998].map((n) => `<tr><td class="no">\n ${n} \n</td><td data-th="對象" class="td-school-name">虛構</td><td><a href="https://newboe.chc.edu.tw/posts_show/1/2">主旨</a></td><td>科</td><td>日</td><td class="sg"><form action="/posts/5/signed" method="POST"><button id="sign">簽收</button></form></td></tr>`).join('')}</table></body>`;
+    const seen = [];
+    for (const u of ['search', 'search_by_section/search', 'search_by_section/I']) {
+      const f = await boe('post', { table: found(), url: 'https://newboe.chc.edu.tw/posts/' + u });
+      const sent = f.log.sent.find((x) => x.type === 'GW_HANDOFF');
+      if (f.d.querySelectorAll('.gw-boe').length !== 2 || !f.cells.every((c) => c.querySelectorAll('.gw-btn').length === 3) || f.d.querySelector('.sg .gw-boe') || !sent || sent.meta.docNo !== '99999' || f.log.signed) seen.push(u);
+    }
+    check('公告簽收：搜尋和科室分類的結果頁，編號下方也有按鈕，能送校網，不按簽收', !seen.length, seen.join());
+    const odd = new JSDOM(found('序')).window.document.body.outerHTML;
+    check('公告簽收：找不到「編號」欄時不亂放按鈕', (await boe(null, { table: odd })).d.querySelectorAll('.gw-boe').length === 0);
     const p1 = await boe('post');
     const h = p1.log.sent.find((x) => x.type === 'GW_HANDOFF');
     check('公告簽收：送校網只用 GET 讀公告與本站附件，不按簽收', !!h && h.action === 'post' && p1.log.signed === 0 && p1.log.urls.length === 5 && p1.log.urls.every((u) => /^https:\/\/newboe\.chc\.edu\.tw\/(posts_show|posts_print|download|storage)\/\S+ GET$/.test(u)), JSON.stringify([p1.log.urls, p1.msg]));

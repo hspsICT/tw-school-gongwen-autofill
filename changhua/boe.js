@@ -1,5 +1,5 @@
 /*
- * 彰化縣教育處新雲端（newboe.chc.edu.tw）「公告簽收」：在每一則的「編號」下方加上送校網、存檔、轉寄。
+ * 彰化縣教育處新雲端（newboe.chc.edu.tw）「公告簽收」和它的搜尋、科室分類結果：在每一則的「編號」下方加上送校網、存檔、轉寄。
  * 只讀取公告內容頁與附件下載網址，不按「簽收」，也不改變簽收狀態。
  * 按鈕、轉寄視窗沿用 odis.js；這裡只負責把公告整理成和公文一樣的資料。
  */
@@ -170,11 +170,20 @@
     return { meta, files, note };
   }
 
+  // 搜尋、科室分類的結果頁沒有 data-th，改看表頭哪一欄是「編號」
+  function numberCell(tr) {
+    const td = tr.querySelector('td[data-th="編號"]');
+    if (td) return td;
+    const i = [...tr.closest('table').rows[0].cells].findIndex((c) => c.textContent.trim() === '編號');
+    const cell = tr.cells[i];
+    return cell && /^\s*\d{5,}\s*$/.test(cell.textContent) ? cell : null;
+  }
   function decorate() {
     for (const a of document.querySelectorAll('table.rwd-table td a[href*="/posts_show/"]')) {
       const tr = a.closest('tr');
-      const td = tr.querySelector('td[data-th="編號"]');
-      if (!td || td.querySelector('.gw-boe')) continue;
+      if (tr.querySelector('.gw-boe')) continue;
+      const td = numberCell(tr);
+      if (!td) continue;
       const wrap = globalThis.GW_ODIS.makeButtons(document, (setMsg, action) => getJob(a.href, setMsg, action));
       const tip = { post: '讀取公告與附件，打開新增公告的頁面並填好；儲存由您自己按', save: '把公告內容與附件存起來，預設在「下載／公文」；要換資料夾請到「我的設定」', email: '把公告與附件整理成 Email 草稿，方便轉寄同仁' };
       const name = { post: '送校網', save: '存檔', email: '轉寄' }; // 不放圖示，三個才排得進一行
