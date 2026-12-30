@@ -65,6 +65,12 @@
     return out;
   }
   const withPrefix = (cfg, title) => (typeof cfg.postPrefix === 'string' ? cfg.postPrefix : globalThis.GW_EDITION.defaults.postPrefix) + title;
+  // 要請承辦人注意的事，兩種校網的說明視窗都會列出來
+  const notes = (title, end, { scanned = false, images = false } = {}) => [
+    scanned && `這份公文讀不到內文（可能是掃描檔），${title ? '只帶入主旨，請自己補上說明' : '請自己填標題和內容'}。`,
+    images && '公告內容裡的圖片沒有帶入，需要時請自己加上。',
+    end.warning,
+  ].filter(Boolean);
   // 教育處公告（boe.js 已經整理好，沒有本文 PDF）。附件裡的公文本文先不放，由承辦人決定
   function prepareNotice(raw, meta, cfg) {
     const { g } = meta;
@@ -72,15 +78,17 @@
     const usedNames = new Set();
     const list = raw.filter((f) => !f.body);
     const named = list.map((f, i) => new File([toFile(f)], uniqueName(P.renameAttachment(f.name, g, { total: list.length, order: i + 1, usedNames, appendFileType: !!cfg.appendFileType }), taken), { type: f.type }));
+    const end = P.guessDisableTime(g, new Date());
     return {
-      title: withPrefix(cfg, P.buildTitle(g)), html: meta.html, end: P.guessDisableTime(g, new Date()), scanned: false,
+      title: withPrefix(cfg, P.buildTitle(g)), html: meta.html, end, notes: notes(g.subject, end, { images: meta.images }),
       attachments: named.filter((f, i) => !list[i].main), main: named.find((f, i) => list[i].main) || null,
     };
   }
   async function prepare(files, meta, cfg) {
     const main = files.find((f) => P.isMainDocName(f.name)) || files.find((f) => /\.pdf$/i.test(f.name));
     if (!main) throw new Error('找不到公文本文 PDF');
-    const g = P.parseGongwen(await readPdf(main, 30));
+    // 打不開的 PDF（損壞、加密）當成讀不到內文，標題和附件照樣帶
+    const g = P.parseGongwen(await readPdf(main, 30).catch(() => ({ numPages: 0, pages: [] })));
     const scanned = !g.subject;
     if (scanned) Object.assign(g, { subject: meta.subject || '', agency: g.agency || meta.agency || '', date: g.date || meta.date || '' });
     const links = g.links.map((l) => ({ url: l.url, label: l.label || '' }));
@@ -107,7 +115,7 @@
     }
     const end = P.guessDisableTime(g, new Date());
     return {
-      title: withPrefix(cfg, P.buildTitle(g)), html: plainLists(P.buildHtml(g, { includeSubject: scanned, links })), end, scanned, attachments,
+      title: withPrefix(cfg, P.buildTitle(g)), html: plainLists(P.buildHtml(g, { includeSubject: scanned, links })), end, notes: notes(g.subject, end, { scanned }), attachments,
       main: new File([main], mainName, { type: main.type }),
     };
   }
@@ -136,13 +144,20 @@
       chrome.storage.local.set({ gwStats: s });
     });
   }
+  // 這個分頁要填哪一份：編號寫在網址後面。先登入才打開時網址沒有編號，就填最近按的那一份
+  const TAG = /^#gongwen-handoff-(\d+)$/;
+  async function waiting() {
+    const [, id] = location.hash.match(TAG) || [];
+    return Number(id) || (await chrome.storage.local.get('pendingHandoff')).pendingHandoff || 0;
+  }
   // 向背景程式拿公文並整理好；沒有公文可用時顯示原因，回傳 null
-  async function take(cfg) {
+  async function take(cfg, id) {
     show(['正在讀取公文…']);
-    const res = await chrome.runtime.sendMessage({ type: 'GW_TAKE' });
+    const res = await chrome.runtime.sendMessage({ type: 'GW_TAKE', id });
+    if (TAG.test(location.hash)) history.replaceState(history.state, '', location.pathname + location.search); // 重新整理時不再找這一份
     if (!res || !res.ok) throw new Error((res && res.error) || '擴充功能沒有回應');
     const notice = !!(res.meta && res.meta.g); // 教育處公告可以沒有附件
-    if (!notice && !(res.files && res.files.length)) { show(['公文已經超過 30 分鐘，請回公文系統再按一次「📤 送校網」。'], { error: true }); return null; }
+    if (!notice && !(res.files && res.files.length)) { show(['這份公文已經超過 30 分鐘，或在別的分頁填過了。請回公文系統再按一次「📤 送校網」。'], { error: true }); return null; }
     if (notice) return prepareNotice(res.files || [], res.meta, cfg || {});
     return prepare(res.files.map(toFile), res.meta || {}, cfg || {});
   }
@@ -170,5 +185,5 @@
   }
   const fail = (e) => show(['沒有完成：' + (e && e.message ? e.message : e), '表單不會自動儲存。可以回公文系統再按一次「📤 送校網」。'], { error: true });
 
-  globalThis.GwPost = { sleep, waitFor, show, fire, setContent, countPost, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail };
+  globalThis.GwPost = { sleep, waitFor, show, fire, setContent, countPost, waiting, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail };
 })();

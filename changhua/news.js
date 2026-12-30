@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   if (window.top !== window) return;
-  const { sleep, waitFor, show, fire, setContent, countPost, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail } = globalThis.GwPost;
+  const { sleep, waitFor, show, fire, setContent, countPost, waiting, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail } = globalThis.GwPost;
   const DEFAULT_LIMIT = { mb: 10, exts: ['jpg', 'png', 'odt', 'ods', 'odp', 'odg', 'pdf', 'mp3', 'mp4', 'ogv', 'zip', '7z'] };
   // 各校網址相同，進哪一校由登入決定；頁面標題是「○○國民小學校務系統- 訊息管理」，拿來告訴承辦人現在是哪一校
   const school = () => (document.title.match(/^\s*(.+?)(?:校務|學務)系統/) || [])[1] || '';
@@ -126,8 +126,7 @@
     const { good, bad } = await pickFiles(form, doc.attachments);
     countPost();
     const lines = [...where, '已填好標題和內容' + (period ? `，公告期間到 ${period}。` : '。公告期間請自己設定。')];
-    if (doc.scanned) lines.push('這份公文是掃描檔，讀不到內文，只帶入主旨，請自己補上說明。');
-    if (doc.end.warning) lines.push(doc.end.warning);
+    lines.push(...doc.notes);
     if (bad.length) lines.push('沒有帶入：' + bad.join('、'));
     if (kind || inside) lines.push(`已選好：${[kind && `分類「${kind}」`, inside && `「${inside}」`].filter(Boolean).join('、')}。`);
     if (cfg.postKind && !kind) lines.push(`這裡找不到預設的分類「${cfg.postKind}」。`);
@@ -166,12 +165,13 @@
       const form = document.getElementById('newsForm');
       return giveKinds(form ? radios(form, 'open_new_kind_id').map(labelOf) : [], school());
     }
-    const { pendingHandoff, gwConfig } = await chrome.storage.local.get(['pendingHandoff', 'gwConfig']);
-    if (!pendingHandoff || (gwConfig && gwConfig.postSite === 'school')) return; // 平常打開訊息管理時完全不介入
+    const { gwConfig } = await chrome.storage.local.get('gwConfig');
+    const id = await waiting();
+    if (!id || (gwConfig && gwConfig.postSite === 'school')) return; // 平常打開訊息管理時完全不介入
     if (!(await waitFor(addButton, 8000))) {
       return show(['有一份公文等著送校網，但這一頁沒有「新增訊息」按鈕。', '請確認已經登入，而且你的帳號可以發布訊息，再重新整理這一頁。'], { error: true });
     }
-    const doc = await take(gwConfig);
+    const doc = await take(gwConfig, id);
     if (!doc) return;
     await openForm();
     await fill(doc, gwConfig || {});

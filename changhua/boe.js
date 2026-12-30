@@ -89,7 +89,7 @@
         if (!url || new URL(url).origin !== new URL(base).origin || urls.some((x) => x.url === url)) continue;
         let name = a.textContent.replace(/\s+/g, ' ').trim();
         if (!name) { const last = new URL(url).pathname.split('/').pop(); try { name = decodeURIComponent(last); } catch (e) { name = last; } }
-        urls.push({ url, name: P.sanitizeFileName(name), main: MAIN_DOC.test(name) });
+        urls.push({ url, name: P.fitFileName(name), main: MAIN_DOC.test(name) });
       }
     }
 
@@ -115,7 +115,7 @@
       }
       box.append(p, ul);
     }
-    const meta = { docNo, subject, agency: AGENCY, date: roc ? roc.join('/') : '', html: box.innerHTML, g };
+    const meta = { docNo, subject, agency: AGENCY, date: roc ? roc.join('/') : '', html: box.innerHTML, images: !!body.querySelector('img'), g };
     return { meta, urls };
   }
   globalThis.gwBoeParse = parse;
@@ -156,7 +156,7 @@
       files.push({ name: u.name, type, size: blob.size, b64: await toB64(blob), main: u.main });
     }
     // 公告沒有本文檔，存檔時把網站的「列印公告」頁轉成 PDF；送校網和轉寄不會帶這個檔案
-    let note = '';
+    let note = meta.images ? `；公告內容裡的圖片沒有${action === 'save' ? '存進 PDF' : '帶入'}` : '';
     const { gwConfig } = action === 'post' ? await chrome.storage.local.get('gwConfig') : {};
     if (action === 'save' || (action === 'post' && !(gwConfig && gwConfig.saveOnPost === false))) {
       setMsg('整理公告內容…');
@@ -164,7 +164,7 @@
         files.push(await noticePdf(href, meta));
       } catch (e) {
         if (action === 'save') throw e;
-        note = '；「列印公告」頁讀不到，沒有存公告內容的 PDF'; // 送校網用不到這份 PDF，照樣往下做
+        note += '；「列印公告」頁讀不到，沒有存公告內容的 PDF'; // 送校網用不到這份 PDF，照樣往下做
       }
     }
     return { meta, files, note };

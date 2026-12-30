@@ -80,6 +80,12 @@ PATCHES = {
         ('function isJunkLine(l) {', 'function isJunkLine(l, wrapped) {', 1),
         ('if (/^\\d+$/.test(t)) return true; // 頁碼', 'if (!wrapped && /^\\d+$/.test(t)) return true; // 頁碼', 1),
         ('if (/^\\d{2,3}\\/\\d{1,2}\\/\\d{1,2}/.test(t)) return true; // 收文章時間', 'if (!wrapped && /^\\d{2,3}\\/\\d{1,2}\\/\\d{1,2}/.test(t)) return true; // 收文章時間', 1),
+        # 檔名：看不見的字元（從 Word 貼上常有）Chrome 不讓存；太長時縮短主檔名，副檔名和格式標示要完整
+        ("  function sanitizeFileName(s) {\n    return String(s).replace(/[\\\\/:*?\"<>|\\r\\n\\t]+/g, '_').replace(/\\s+/g, ' ').trim().slice(0, 90);\n  }\n",
+         "  const legalName = (s) => String(s).replace(/[\\\\/:*?\"<>|\\r\\n\\t]+/g, '_').replace(/[\\p{Cc}\\p{Cf}]+/gu, '').replace(/\\s+/g, ' ').trim();\n  function sanitizeFileName(s) {\n    return legalName(s).slice(0, 90);\n  }\n  function fitFileName(s, n = 90) {\n    const t = legalName(s);\n    const ext = (t.match(/\\.[A-Za-z0-9]{1,8}$/) || [''])[0];\n    return t.length <= n ? t : t.slice(0, n - ext.length).trim() + ext;\n  }\n", 1),
+        ('    return sanitizeFileName(stem.trim() + tag) + ext;\n', '    return sanitizeFileName(stem) + tag + ext;\n', 1),
+        ('renameAttachment, sanitizeFileName, isMainDocName,', 'renameAttachment, sanitizeFileName, fitFileName, isMainDocName,', 1),
+        ("      .replace(/[\\\\/:*?\"<>|\\r\\n\\t]+/g, '_')\n      .replace(/\\s+/g, '')\n", "      .replace(/[\\\\/:*?\"<>|\\r\\n\\t]+/g, '_')\n      .replace(/[\\p{Cc}\\p{Cf}]+/gu, '')\n      .replace(/\\s+/g, '')\n", 1),
     ],
     'sign-templates.js': [
         # 檔號或範本刪光後，開著的頁面也不能繼續用舊的
@@ -120,6 +126,28 @@ PATCHES = {
         ("  let saved = 0;\n  let folder = '';\n", "  let saved = 0;\n  let folder = '';\n  let own = {};\n", 1),
         ("  return { ok: true, saved, folder };\n}\n", "  if (own.asking) await GW_FOLDER.ask();\n  return { ok: true, saved, folder, where: own.where || '', asking: !!own.asking, saveError: own.saveError || '' };\n}\n", 1),
         ("  let n = 0;\n  for (let i = 0; i < files.length; i++) {\n    const f = files[i];\n    if (!f || !f.b64) continue;\n    lastId", "  const own = await GW_FOLDER.store(folder, files.map((f, i) => ({ ...f, name: names[i] })).filter((f) => f.b64), true);\n  if (own && own.asking) await GW_FOLDER.ask();\n  if (own) return { ok: true, folder, ...own };\n  let n = 0;\n  for (let i = 0; i < files.length; i++) {\n    const f = files[i];\n    if (!f || !f.b64) continue;\n    lastId", 1),
+        # 檔名太長時縮短主檔名，副檔名要留著
+        ("function shortTitle(meta) {\n", "const cleanName = (s) => (self.GongwenParser ? self.GongwenParser.fitFileName(clean(s, 999), 120) : clean(s, 120));\n\nfunction shortTitle(meta) {\n", 1),
+        ('parsed.names.map((n) => clean(n, 120))', 'parsed.names.map(cleanName)', 1),
+        ('renamed.map((x) => clean(x.name, 120))', 'renamed.map((x) => cleanName(x.name))', 1),
+        ('files.map((f) => clean(f.name, 120))', 'files.map((f) => cleanName(f.name))', 1),
+        # 資料夾名稱沒有文號時，同一天、同主旨的兩份公文會放在一起：同名的檔案加編號，不蓋掉另一份的
+        ("  const own = await GW_FOLDER.store(folder, files.map((f, i) => ({ ...f, name: names[i] })));\n", "  const shared = /^date_(title|subject)$/.test(nameOpts.saveFolderFormat);\n  const own = await GW_FOLDER.store(folder, files.map((f, i) => ({ ...f, name: names[i] })), shared);\n", 1),
+        ("      conflictAction: 'overwrite',\n", "      conflictAction: shared ? 'uniquify' : 'overwrite',\n", 1),
+        # 轉寄：附件同名時不能用檔名找原檔，改記第幾個
+        ('renamed.push({ origName: f.name,', 'renamed.push({ from: files.indexOf(f),', 2),
+        # 公文製作視窗讀到的是本校收文文號，不可以寫成「發文字號」
+        ("    docNo: meta.docNo || '',\n    speed:", "    docNo: '',\n    speed:", 1),
+        # 連續送好幾份時，每個分頁只拿自己的那一份：編號寫在網址後面
+        ("s.clear(); return s.put({ id,", "s.delete(IDBKeyRange.upperBound(id - MAX_AGE_MS)); return s.put({ id,", 1),
+        ("targetUrl + '#gongwen-handoff' });\n", "`${targetUrl}#gongwen-handoff-${id}` });\n    own.id = id;\n", 1),
+        ("asking: !!own.asking, saveError: own.saveError || '' };", "asking: !!own.asking, saveError: own.saveError || '', id: own.id };", 1),
+        ("async function handleTake() {\n", "async function handleTake(msg) {\n", 1),
+        ("  if (!pendingHandoff) return { ok: true, files: [] };\n", "  const id = Number(msg.id) || pendingHandoff;\n  if (!id) return { ok: true, files: [] };\n", 1),
+        ("s.get(pendingHandoff)", "s.get(id)", 1),
+        ("s.delete(pendingHandoff)", "s.delete(id)", 1),
+        ("  await chrome.storage.local.remove('pendingHandoff');\n  if (!rec ||", "  if (id === pendingHandoff) await chrome.storage.local.remove('pendingHandoff');\n  if (!rec ||", 1),
+        ("msg.type === 'GW_TAKE' ? handleTake()", "msg.type === 'GW_TAKE' ? handleTake(msg)", 1),
     ],
     'edms-main.js': [
         # 這一段畫在檔號小視窗（iframe）裡，icons.js 進不去，直接不放圖示
@@ -262,6 +290,8 @@ PATCHES = {
         ("reviewKind: isRv ? (t.kind || '') : '',", "review: isRv, reviewKind: isRv ? (t.kind || '') : '',", 1),
         ("'✓ 已填好便簽：檔號、決行層級、內容。請檢查後自己按「儲存」與「傳送」。'", "`✓ 已填好便簽：${ev.data.steps.slice(1).filter((s) => s !== '檔號未填').join('、')}。${ev.data.steps.includes('檔號未填') ? '⚠ 檔號還沒有填，請自己按「檔號」選好。' : ''}請檢查後自己按「儲存」與「傳送」。`", 1),
         ('確認這份在「主辦公文」分頁（受會／決行公文不走簽辦）', '確認這份在「主辦公文」或「受會公文」分頁（會核、決行公文不走簽辦）', 1),
+        # 「存進我的設定」只加檔號：其他設定（自動傳送、一鍵歸檔、送校網…）原樣留著
+        ("      const nextCfg = {\n        version: 1,\n", "      const nextCfg = {\n        ...(prev || {}),\n        version: 1,\n", 1),
         # 便簽上原本的檔號有問題時，不叫使用者改自己的設定
         ("    const m = String(rawMsg || '');\n", "    const m = String(rawMsg || '');\n    if (/便簽上原本的檔號/.test(m)) return '';\n", 1),
         # 不留意見，直接傳送
@@ -293,6 +323,15 @@ PATCHES = {
         ('a@school.tyc.edu.tw, b@school.tyc.edu.tw', 'a@chc.edu.tw, b@chc.edu.tw', 1),
     ],
     'odis.js': [
+        # 沒有電子檔可下載時：讀不到清單多半是登出；下載到登入頁不可以當成附件；太大時背景程式收不下（上限 64 MB，base64 多三分之一）
+        ("throw new Error('這份公文沒有電子檔（可能是紙本公文）');", "throw new Error('讀不到這份公文的電子檔，可能已經登出，請重新整理清單再試（紙本公文沒有電子檔）');", 1),
+        ("    const files = [];\n    for (let i = 0; i < items.length; i++) {\n", "    const files = [];\n    let total = 0;\n    for (let i = 0; i < items.length; i++) {\n", 1),
+        ("      if (!buf.byteLength) throw new Error(`「${it.name}」是空檔案`);\n", "      if (!buf.byteLength) throw new Error(`「${it.name}」是空檔案`);\n      if (/\\.(pdf|od[tspg]|docx|xlsx|pptx|zip|7z|rar|jpe?g|png|gif|mp[34])$/i.test(it.name) && /^\\W*<(!doctype|html|head|script)/i.test(new TextDecoder().decode(buf.slice(0, 200)))) throw new Error(`「${it.name}」下載到的是網頁，不是檔案，可能已經登出，請重新整理清單再試`);\n      total += buf.byteLength;\n      if (total > 46 * 1048576) throw new Error('附件合計超過 46 MB，請到公文系統自己下載');\n", 1),
+        ("        setMsg('✗ ' + (err && err.message ? err.message : err));\n", "        setMsg('✗ ' + (/failed to fetch/i.test(err && err.message) ? '連不上網站，可能已經登出或網路中斷，請重新整理再試' : err && err.message ? err.message : err));\n", 1),
+        # 簽辦或歸檔送出後清單會重新整理：轉寄視窗、簽辦選單開著，或別份公文還在下載時先等
+        ("  function refreshCommitList() {\n", "  function working(w) {\n    try {\n      if (w.document.querySelector('#gw-email-modal, .gw-signmenu, .gw-btn.post:disabled')) return true;\n      for (let i = 0; i < w.frames.length; i++) if (working(w.frames[i])) return true;\n    } catch (e) { /* 別的網站的框架 */ }\n    return false;\n  }\n  function whenIdle(fn) { if (working(window)) setTimeout(() => whenIdle(fn), 1000); else fn(); }\n  function refreshCommitList() {\n", 1),
+        ('setTimeout(() => refreshCommitList(), 2500);', 'setTimeout(() => whenIdle(refreshCommitList), 2500);', 1),
+        ('setTimeout(() => location.reload(), 3500);', 'setTimeout(() => whenIdle(() => location.reload()), 3500);', 1),
         ('placeholder="🔍 篩選', 'placeholder="篩選', 1),  # 輸入框提示放不了 SVG
         # 按鈕上的 emoji 會被 icons.js 換成圖示，不能再拿 textContent 比對，否則會一直重畫
         ("if (btn.textContent !== nextText) btn.textContent = nextText;", "if (btn.dataset.text !== nextText) { btn.dataset.text = nextText; btn.textContent = nextText; }", 1),
@@ -326,7 +365,7 @@ PATCHES = {
          "    if (calBtn) globalThis.gwCalendarPicker(document, calBtn, status, draft.events);\n", 1),
         # 轉寄：Gmail 草稿自動放附件（gmail-attach.js）；放不進去時，存好附件並打開資料夾
         ("    back.querySelector('#gw-em-save').addEventListener('click', async () => {\n      const picked = selected.filter((x) => x.include).map((x) => {\n        const orig = rawFiles.find((r) => r.name === x.origName);\n        return orig ? { name: x.name, type: x.type, b64: orig.b64 } : null;\n      }).filter(Boolean);\n      if (!picked.length) { status.textContent = '請先勾選至少 1 個附件'; return; }\n      status.textContent = '存檔中…';\n      chrome.runtime.sendMessage({ type: 'GW_SAVE_EMAIL_FILES', subject: subjInput.value, files: picked }, (r) => {\n        if (chrome.runtime.lastError || !r || !r.ok) {\n          status.textContent = '✗ 存檔失敗：' + ((r && r.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || '');\n          return;\n        }\n        status.textContent = `✓ 已存 ${r.saved} 份附件到「下載／${r.folder}」，可直接拖進寫信視窗！`;\n      });\n    });\n    back.querySelector('#gw-em-gmail').addEventListener('click', async () => {\n      await copyRichEmail(draft);\n      markEmailUsed();\n      window.open(buildUrls().gmail, '_blank', 'noopener');\n      status.textContent = '✓ 已開啟 Gmail 並預填主旨／內文（完整排版內文也已先複製好！）';\n    });\n    back.querySelector('#gw-em-mailto').addEventListener('click', async () => {\n      await copyRichEmail(draft);\n      markEmailUsed();\n      location.href = buildUrls().mailto;\n    });\n",
-         "    const send = (m) => new Promise((resolve) => {\n      chrome.runtime.sendMessage(m, (x) => {\n        const err = chrome.runtime.lastError;\n        resolve(err ? { ok: false, error: err.message } : x || { ok: false, error: '擴充功能沒有回應' });\n      });\n    });\n    const pickedFiles = () => selected.filter((x) => x.include).map((x) => {\n      const orig = rawFiles.find((r) => r.name === x.origName);\n      return orig ? { name: x.name, type: x.type, b64: orig.b64 } : null;\n    }).filter(Boolean);\n    // Gmail 放不進去時：把勾選的附件存好並打開資料夾，由使用者拖進信裡\n    let savedKey = '';\n    let savedInfo = null;\n    const saveAtts = async () => {\n      const picks = selected.filter((x) => x.include);\n      const files = pickedFiles();\n      if (!files.length) return { ok: true, saved: 0 };\n      const key = picks.map((x) => x.idx).join();\n      const again = key === savedKey; // 同一組附件存過就不重複存，只再打開資料夾\n      const r = await send(again ? { type: 'GW_SAVE_EMAIL_FILES', revealId: savedInfo.lastId } : { type: 'GW_SAVE_EMAIL_FILES', subject: subjInput.value, files, reveal: true });\n      if (!r.ok) return r;\n      if (!again) { savedKey = key; savedInfo = r; }\n      return { ...savedInfo, shown: r.shown };\n    };\n    const attText = (r) => (!r.ok ? `⚠ 附件沒有存成功：${r.error || ''}`\n      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n        : `📎 ${r.saved} 個附件在「下載／${r.folder}」${r.shown ? '，資料夾已打開' : ''}。請全選後拖進信裡`);\n    back.querySelector('#gw-em-save').addEventListener('click', async () => {\n      if (!selected.some((x) => x.include)) { status.textContent = '請先勾選至少 1 個附件'; return; }\n      status.textContent = '存檔中…';\n      status.textContent = attText(await saveAtts());\n    });\n    const filled = (long) => (long ? '主旨已填好；內文較長，請在信裡按 Ctrl+V 貼上。' : '主旨和內文已填好。');\n    // Gmail：由背景程式開草稿並放附件；放不進去才改成存檔、打開資料夾\n    let gmailBusy = false;\n    back.querySelector('#gw-em-gmail').addEventListener('click', async () => {\n      if (gmailBusy) return;\n      gmailBusy = true;\n      try {\n        const u = buildUrls(await copyRichEmail(draft));\n        markEmailUsed();\n        const files = pickedFiles();\n        status.textContent = files.length ? '正在打開 Gmail 並放入附件…' : '正在打開 Gmail…';\n        const url = u.gmail;\n        const g = await send({ type: 'GW_GMAIL_ATTACH', url, subject: subjInput.value.trim() || draft.subject, files });\n        if (!g.opened) window.open(url, '_blank', 'noopener');\n        const head = `✓ 已開啟 Gmail，${filled(u.gmailLong)}`;\n        if (!files.length) status.textContent = `${head}沒有勾選附件，這封信不會有附件`;\n        else if (g.ok && g.listed === files.length) status.textContent = `${head}📎 ${g.listed} 個附件已放進信裡，等上傳完再自己按「傳送」`;\n        else if (g.ok) status.textContent = `${head}附件已交給 Gmail，但只看到 ${g.listed} / ${files.length} 個，請在信裡核對`;\n        else status.textContent = `${head}附件沒有自動放進去（${g.error || '原因不明'}）。${attText(await saveAtts())}`;\n      } finally { gmailBusy = false; }\n    });\n", 1),
+         "    const send = (m) => new Promise((resolve) => {\n      chrome.runtime.sendMessage(m, (x) => {\n        const err = chrome.runtime.lastError;\n        resolve(err ? { ok: false, error: err.message } : x || { ok: false, error: '擴充功能沒有回應' });\n      });\n    });\n    const pickedFiles = () => selected.filter((x) => x.include).map((x) => {\n      const orig = rawFiles[x.from];\n      return orig ? { name: x.name, type: x.type, b64: orig.b64 } : null;\n    }).filter(Boolean);\n    // Gmail 放不進去時：把勾選的附件存好並打開資料夾，由使用者拖進信裡\n    let savedKey = '';\n    let savedInfo = null;\n    const saveAtts = async () => {\n      const picks = selected.filter((x) => x.include);\n      const files = pickedFiles();\n      if (!files.length) return { ok: true, saved: 0 };\n      const key = picks.map((x) => x.idx).join();\n      const again = key === savedKey; // 同一組附件存過就不重複存，只再打開資料夾\n      const r = await send(again ? { type: 'GW_SAVE_EMAIL_FILES', revealId: savedInfo.lastId } : { type: 'GW_SAVE_EMAIL_FILES', subject: subjInput.value, files, reveal: true });\n      if (!r.ok) return r;\n      if (!again) { savedKey = key; savedInfo = r; }\n      return { ...savedInfo, shown: r.shown };\n    };\n    const attText = (r) => (!r.ok ? `⚠ 附件沒有存成功：${r.error || ''}`\n      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n        : `📎 ${r.saved} 個附件在「下載／${r.folder}」${r.shown ? '，資料夾已打開' : ''}。請全選後拖進信裡`);\n    back.querySelector('#gw-em-save').addEventListener('click', async () => {\n      if (!selected.some((x) => x.include)) { status.textContent = '請先勾選至少 1 個附件'; return; }\n      status.textContent = '存檔中…';\n      status.textContent = attText(await saveAtts());\n    });\n    const filled = (long) => (long ? '主旨已填好；內文較長，請在信裡按 Ctrl+V 貼上。' : '主旨和內文已填好。');\n    // Gmail：由背景程式開草稿並放附件；放不進去才改成存檔、打開資料夾\n    let gmailBusy = false;\n    back.querySelector('#gw-em-gmail').addEventListener('click', async () => {\n      if (gmailBusy) return;\n      gmailBusy = true;\n      try {\n        const u = buildUrls(await copyRichEmail(draft));\n        markEmailUsed();\n        const files = pickedFiles();\n        status.textContent = files.length ? '正在打開 Gmail 並放入附件…' : '正在打開 Gmail…';\n        const url = u.gmail;\n        const g = await send({ type: 'GW_GMAIL_ATTACH', url, subject: subjInput.value.trim() || draft.subject, files });\n        if (!g.opened) window.open(url, '_blank', 'noopener');\n        const head = `✓ 已開啟 Gmail，${filled(u.gmailLong)}`;\n        if (!files.length) status.textContent = `${head}沒有勾選附件，這封信不會有附件`;\n        else if (g.ok && g.listed === files.length) status.textContent = `${head}📎 ${g.listed} 個附件已放進信裡，等上傳完再自己按「傳送」`;\n        else if (g.ok) status.textContent = `${head}附件已交給 Gmail，但只看到 ${g.listed} / ${files.length} 個，請在信裡核對`;\n        else status.textContent = `${head}附件沒有自動放進去（${g.error || '原因不明'}）。${attText(await saveAtts())}`;\n      } finally { gmailBusy = false; }\n    });\n", 1),
         ('附件已於記憶體整理完成，不會自動塞滿下載資料夾（要夾檔時點下方「⬇ 存所選附件」）。', '按「開啟 Gmail 寫信」會把下方勾選的附件放進草稿，收件人和「傳送」由您自己確認。', 1),
         ('隨信附件（勾選後可一鍵存檔拖進信箱）', '隨信附件（公文本文有承辦人資料，預設不勾）', 1),
         # 「主辦單位」「目前單位」是校內處室，不是來文機關
@@ -382,6 +421,10 @@ PATCHES = {
         ("      if (!r.ok) return r;\n      if (!again) {", "      if (!r.ok || r.asking) return r;\n      if (!again) {", 1),
         ("      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n", "      : r.asking ? '附件還沒有存：請在剛打開的分頁按「允許存檔」'\n      : !r.saved ? '沒有勾選附件，這封信不會有附件'\n", 1),
         ("個附件在「下載／${r.folder}」", "個附件在「${r.where || `下載／${r.folder}`}」", 1),
+        # 教育處公告內容有圖片時說明沒有帶入；校網要先登入時，說明登入後怎麼接著填
+        ("          setMsg(`✓ 已備妥轉寄（${res.files.length} 份檔案）`);\n", "          setMsg(`✓ 已備妥轉寄（${res.files.length} 份檔案）${note}`);\n", 1),
+        ("到${res.where ? `「${res.where}」` : '下載／公文'}`);\n", "到${res.where ? `「${res.where}」` : '下載／公文'}${note}`);\n        if (action === 'post') setTimeout(async () => {\n          const { pendingHandoff } = await chrome.storage.local.get('pendingHandoff');\n          if (turn === now && pendingHandoff === res.id) setMsg('公告頁還沒有接到公文。如果要先登入，登入後再打開新增公告的頁面（雲端學務系統是「訊息管理」），就會自動填好');\n        }, 20000);\n", 1),
+        ("    const run = async (e, action) => {\n", "    let turn = 0;\n    const run = async (e, action) => {\n      const now = turn += 1;\n", 1),
     ],
 }
 

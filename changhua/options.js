@@ -187,7 +187,7 @@
     $('classes').replaceChildren();
     for (const c of cfg.classes || []) addClass(c);
     $('templates').replaceChildren();
-    for (const t of (cfg.templates && cfg.templates.length ? cfg.templates : globalThis.GW_SUGGESTED_TEMPLATES)) addTemplate(t);
+    for (const t of (cfg.templates || globalThis.GW_SUGGESTED_TEMPLATES)) addTemplate(t);
     const rv = cfg.reviewTemplates;
     $('reviews').replaceChildren();
     for (const t of (rv && rv.on && rv.co && rv.co.length ? rv.co : globalThis.GW_DEFAULT_REVIEW_TEMPLATES)) addReview(t);
@@ -354,9 +354,15 @@
     if (ch.gwPostSchool) showCloudSchool(ch.gwPostSchool.newValue);
     if (ch.gwPostGrab) grabbed(ch.gwPostGrab.newValue);
     if (ch.gwConfig && ch.gwConfig.newValue && JSON.stringify(ch.gwConfig.newValue) !== JSON.stringify(cfg)) {
-      const known = new Set([...$('classes').children].map((r) => r.querySelector('input').value.trim()));
+      const before = cfg.classes || [];
       cfg = { ...cfg, ...ch.gwConfig.newValue };
-      for (const c of cfg.classes || []) if (!known.has(c.cls)) addClass(c); // 只補新檔號，不蓋掉正在編輯的內容
+      const rows = [...$('classes').children].map((r) => [...r.querySelectorAll('input')]);
+      for (const c of cfg.classes || []) {
+        const row = rows.find(([cls]) => cls.value.trim() === c.cls);
+        const old = before.find((x) => x.cls === c.cls);
+        if (!row) addClass(c);
+        else if (old && row[1].value.trim() === old.name && row[2].value.trim() === old.caseNo) [row[1].value, row[2].value] = [c.name, c.caseNo]; // 正在編輯的那一列不動
+      }
     }
     if (ch.gwFix && ch.gwFix.newValue) showFix(ch.gwFix.newValue);
   });

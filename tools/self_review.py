@@ -52,7 +52,7 @@ UPSTREAM_TESTS = [
     'node test/setup-fix.js extension', 'node test/review-templates.js extension', 'node test/diag-copy.js extension',
     'node test/seo-geo.js', 'python test/county-pack.py', 'python test/chat-notify.py', 'python tools/county_pack.py check',
 ]
-OWN_TESTS = ['changhua-build.js', 'changhua-parser.js', 'changhua-send.js', 'changhua-edms-jobs.js']
+OWN_TESTS = ['changhua-build.js', 'changhua-parser.js', 'changhua-send.js', 'changhua-edms-jobs.js', 'changhua-scenarios.js']
 
 # 故意弄壞：(說明, 檔案, 原文, 換成, 測試, 應該失敗的那一項開頭)。測試抓不到就表示測試本身失效
 BROKEN = [
@@ -70,6 +70,13 @@ BROKEN = [
     ('第二層決行直接送給校長', 'edms-main.js', '/校長/.test(user) &&', 'false &&', 'changhua-send.js', '自動傳送：第二、三層決行'),
     ('標題剩下半句', 'parser.js', 'for (let i = 0; i < 2; i++) s = s.replace(', 'for (let i = 0; i < 0; i++) s = s.replace(', 'changhua-parser.js', '標題：截掉「請踴躍登記」後'),
     ('搜尋結果頁沒有按鈕', 'boe.js', "return cell && ", 'return false && ', 'changhua-build.js', '公告簽收：搜尋和科室分類'),
+    ('存檔號洗掉其他設定', 'edms.js', '        ...(prev || {}),\n', '', 'changhua-scenarios.js', '存進我的設定：已經關掉的自動傳送'),
+    ('同名附件放錯內容', 'odis.js', 'rawFiles[x.from]', 'rawFiles.find((r) => r.name === rawFiles[x.from].name)', 'changhua-scenarios.js', '轉寄：兩個附件同名時'),
+    ('長檔名少了副檔名', 'parser.js', 't.slice(0, n - ext.length).trim() + ext', 't.slice(0, n)', 'changhua-scenarios.js', '存檔：原檔名超過長度上限'),
+    ('登入頁當成附件', 'odis.js', "/^\\W*<(!doctype|html|head|script)/i.test(", 'false && (', 'changhua-scenarios.js', '公文清單：下載到的是登入頁'),
+    ('連續送校網互相蓋掉', 'background.js', 's.delete(IDBKeyRange.upperBound(id - MAX_AGE_MS));', 's.clear();', 'changhua-scenarios.js', '送校網：連續按兩份公文'),
+    ('重新整理打斷轉寄', 'odis.js', "#gw-email-modal, .gw-signmenu, .gw-btn.post:disabled", '.gw-none', 'changhua-scenarios.js', '公文清單：轉寄視窗開著時'),
+    ('同名檔案蓋掉另一份公文', 'background.js', "conflictAction: shared ? 'uniquify' : 'overwrite'", "conflictAction: 'overwrite'", 'changhua-scenarios.js', '存檔：資料夾名稱沒有文號時'),
 ]
 
 
@@ -198,7 +205,7 @@ def main():
     report('以上兩項檢查遇到壞內容真的會報錯', bad)
 
     # 4. 測試，與故意弄壞的版本
-    print('\n三、測試（約一分鐘）', flush=True)
+    print('\n三、測試（約兩分鐘）', flush=True)
     with tempfile.TemporaryDirectory(prefix='gw-review-') as tmp:
         jobs = {}
         broken = []

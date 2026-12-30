@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   if (window.top !== window) return;
-  const { waitFor, show, fire, setContent, countPost, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail } = globalThis.GwPost;
+  const { waitFor, show, fire, setContent, countPost, waiting, take, sortFiles, rememberKinds, askedForKinds, giveKinds, fail } = globalThis.GwPost;
   const getForm = () => { const t = document.querySelector('form input[name="title"]'); return t && t.form.querySelector('[name="content"]') ? t.form : null; };
 
   // 允許的格式與大小以頁面上寫的為準
@@ -68,8 +68,7 @@
     countPost();
 
     const lines = ['已填好標題和內文，還沒有儲存。'];
-    if (doc.scanned) lines.push('這份公文是掃描檔，讀不到內文，只帶入主旨，請自己補上說明。');
-    if (doc.end.warning) lines.push(doc.end.warning);
+    lines.push(...doc.notes);
     if (good.length) lines.push(`附件已放好 ${good.length} 個：${good.map((f) => f.name).join('、')}。按「儲存設定」時會一起上傳，公告頁會自動列出。`);
     if (bad.length) lines.push('沒有帶入：' + bad.join('、'));
     const el = form.querySelector('select[name="insite"]');
@@ -99,14 +98,15 @@
       }
       return giveKinds(kindNames(getForm()));
     }
-    const { pendingHandoff, gwConfig } = await chrome.storage.local.get(['pendingHandoff', 'gwConfig']);
+    const { gwConfig } = await chrome.storage.local.get('gwConfig');
+    const id = await waiting();
     // 平常新增公告時完全不介入；也只在設定的那一所學校填表
-    if (!pendingHandoff || !gwConfig || gwConfig.postSite !== 'school' || globalThis.gwSchoolOrigin(gwConfig.schoolUrl) !== location.origin) return;
+    if (!id || !gwConfig || gwConfig.postSite !== 'school' || globalThis.gwSchoolOrigin(gwConfig.schoolUrl) !== location.origin) return;
     if (!(await waitFor(getForm, 6000))) {
       return show(['有一份公文等著送校網，但這一頁沒有「新增公告」表單，通常是還沒有登入校網。', '請先登入，再到公告系統按「新增公告」，就會自動填好（30 分鐘內有效）。'],
         { error: true, actions: [login] });
     }
-    const doc = await take(gwConfig);
+    const doc = await take(gwConfig, id);
     if (doc) await fill(doc, gwConfig);
   }
   start().catch(fail);

@@ -487,7 +487,7 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   let gmailReply = { ok: true, opened: true, listed: 1 };
   const send0 = cm.w.chrome.runtime.sendMessage;
   cm.w.chrome.runtime.sendMessage = (msg, cb) => {
-    if (msg.type === 'GW_PREPARE_EMAIL') return cb({ ok: true, draft: { subject: '虛構研習', plainBody: '內文', htmlBody: '內文', events: [{ dateLabel: 'x', url: 'x' }, { dateLabel: 'y', url: 'y' }] }, files: msg.files.map((f, i) => ({ origName: f.name, name: i ? '虛構附件.pdf' : '本文.pdf', type: f.type, size: 4, isMain: !i })) });
+    if (msg.type === 'GW_PREPARE_EMAIL') return cb({ ok: true, draft: { subject: '虛構研習', plainBody: '內文', htmlBody: '內文', events: [{ dateLabel: 'x', url: 'x' }, { dateLabel: 'y', url: 'y' }] }, files: msg.files.map((f, i) => ({ from: i, name: i ? '虛構附件.pdf' : '本文.pdf', type: f.type, size: 4, isMain: !i })) });
     if (msg.type === 'GW_GMAIL_ATTACH') { cm.sent.push(msg); return cb(gmailReply); }
     if (msg.type === 'GW_SAVE_EMAIL_FILES') { cm.sent.push(msg); return cb(msg.revealId ? { ok: true, shown: true } : { ok: true, saved: msg.files.length, folder: '公文轉寄/虛構研習', lastId: 7, shown: true }); }
     return send0(msg, cb);
@@ -827,9 +827,9 @@ async function boe(press, { print = PRINT, notice = NOTICE, html = false, big = 
   bg.chrome.tabs = { create: async (o) => go.tabs.push(o.url) };
   bg.eval(fs.readFileSync(`${EXT}/background.js`, 'utf8') + '\n;dbDo = async () => {};globalThis.__hand = handleHandoff;');
   const hd = await bg.__hand({ action: 'post', meta: {}, files: [{ name: 'a.pdf', b64: 'JVBERg==' }] });
-  check('背景程式：送校網只打開雲端學務系統的訊息管理', hd.ok && !!go.set.pendingHandoff && go.tabs.join() === 'https://cloudschool.chc.edu.tw/open-news/open-news-news/index#gongwen-handoff', JSON.stringify([hd, go]));
+  check('背景程式：送校網只打開雲端學務系統的訊息管理', hd.ok && !!go.set.pendingHandoff && go.tabs.join() === `https://cloudschool.chc.edu.tw/open-news/open-news-news/index#gongwen-handoff-${go.set.pendingHandoff}`, JSON.stringify([hd, go]));
   const to = async (schoolUrl) => { go.tabs = []; bg.chrome.storage.local.get = async () => ({ gwConfig: { saveOnPost: false, postSite: 'school', schoolUrl } }); try { await bg.__hand({ action: 'post', meta: {}, files: [{ name: 'a.pdf', b64: 'JVBERg==' }] }); } catch (e) { return e.message; } return go.tabs.join(); };
-  check('背景程式：校網自帶公告打開該校的新增公告，沒填網址就不開', await to('https://example.chc.edu.tw/posts') === 'https://example.chc.edu.tw/posts/create#gongwen-handoff' && /我的設定/.test(await to('')) && go.tabs.length === 0, await to(''));
+  check('背景程式：校網自帶公告打開該校的新增公告，沒填網址就不開', /^https:\/\/example\.chc\.edu\.tw\/posts\/create#gongwen-handoff-\d+$/.test(await to('https://example.chc.edu.tw/posts')) && /我的設定/.test(await to('')) && go.tabs.length === 0, await to(''));
   check('校網網址只收彰化的學校網站', ['example.chc.edu.tw', 'http://example.chc.edu.tw/posts/1', ' https://EXAMPLE.chc.edu.tw/ '].every((u) => bg.gwSchoolOrigin(u) === 'https://example.chc.edu.tw') && ['', undefined, 'https://example.com', 'https://example.chc.edu.tw.example.com', 'https://cloudschool.chc.edu.tw', 'https://example.com/example.chc.edu.tw'].every((u) => bg.gwSchoolOrigin(u) === ''));
   check('導覽條只出現在外層清單', !!cmd.getElementById('gw-odis-guide') && !cf.w.document.getElementById('gw-odis-guide'));
   const un = list('USER_LIST_WORK_Sign.aspx', '');
